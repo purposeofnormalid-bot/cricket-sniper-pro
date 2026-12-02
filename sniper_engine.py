@@ -32,7 +32,7 @@ def send_telegram(message_html: str) -> bool:
 
 
 def devig_odds(odds_a: float, odds_b: float) -> tuple[float, float]:
-    """বুকমেকার মার্জিন (Vig) বাদ দিয়ে আসল True Market Probability বের করে।"""
+    """বুকমেকার মার্জিন (Vig) বাদ দিয়ে আসল True Market Probability বের করে।"""
     imp_a = 1.0 / odds_a
     imp_b = 1.0 / odds_b
     total = imp_a + imp_b
@@ -54,7 +54,6 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
     toss_winner = center.get("toss_winner", "")
     toss_dec = (center.get("toss_decision") or "").lower()
 
-    # Gate 1: Toss & Venue Bias Check
     gate1_pass = False
     if toss_winner:
         won_toss = (fav_team.lower() in toss_winner.lower()) or (
@@ -67,17 +66,14 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
         elif "bat" in toss_dec and "Heavy Dew" in weather["dew_tag"]:
             gate1_pass = True
     else:
-        gate1_pass = True  # টস ডেটা ডিলে হলে নিউট্রাল রাখা হয়
+        gate1_pass = True
 
-    # Gate 2: Playing XI & Injury Delta Check
     xi_delta = ai_data["xi_impact_delta"]
     gate2_pass = (xi_delta >= -2.5)
 
-    # Model Probability Adjustment
     toss_bonus = 3.5 if gate1_pass and toss_winner else (-2.5 if toss_winner else 0.0)
     model_prob = round(min(79.0, max(45.0, ai_data["base_win_prob"] + xi_delta + toss_bonus)), 1)
 
-    # Gate 3: Market Odds Value Edge (Zero-Guessing Policy)
     gate3_pass = False
     market_prob = None
     decimal_odds = None
@@ -92,7 +88,6 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
 
         if model_prob >= MIN_MODEL_PROB and edge >= MIN_VALUE_EDGE:
             gate3_pass = True
-            # Quarter-Kelly Unit Sizing (1.0u to 2.5u)
             b = decimal_odds - 1.0
             p = model_prob / 100.0
             kelly = max(0.0, ((b * p) - (1.0 - p)) / max(0.1, b))
@@ -130,24 +125,20 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
 # ==================== ৬টি টেলিগ্রাম HTML অ্যালার্ট কার্ড ====================
 
 def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
-    h_venue = "✅"
-    h_weather = "✅"
     h_squad = "✅" if health.get("cricbuzz") else "⚠️"
-    h_odds = "✅"
-    h_ai = "✅"
-    health_bar = f"Venue {h_venue} | Weather {h_weather} | Squad {h_squad} | Odds {h_odds} | AI {h_ai}"
+    health_bar = f"Venue ✅ | Weather ✅ | Squad {h_squad} | Odds ✅ | AI ✅"
 
     if not matches:
         return (
             f"🎯 <b>CRICKET SNIPER PRO — DAILY RADAR</b>\n"
             f"📅 <b>Date:</b> {esc(date_str)} (BDT)\n"
             f"📡 <code>{health_bar}</code>\n\n"
-            f"😴 আজ কোনো আন্তর্জাতিক বা মেজর ফ্র্যাঞ্চাইজি ম্যাচ শিডিউলে নেই। বট জিরো-ক্রেডিট স্লিপ মোডে থাকবে।"
+            f"😴 আজ কোনো ইন্টারন্যাশনাল সিরিজ বা মেজর ফ্র্যাঞ্চাইজি ম্যাচ নেই। বট জিরো-ক্রেডিট স্লিপ মোডে থাকবে।"
         )
 
     lines = [
         f"🎯 <b>CRICKET SNIPER PRO — DAILY RADAR</b>",
-        f"📅 <b>Date:</b> {esc(date_str)} (BDT) | <b>Matches:</b> {len(matches)}",
+        f"📅 <b>Date:</b> {esc(date_str)} (BDT) | <b>Tier-1 Matches:</b> {len(matches)}",
         f"📡 <code>{health_bar}</code>\n"
     ]
 
@@ -156,11 +147,11 @@ def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
         lines.append(
             f"<b>{idx}. {esc(m['t1'])} vs {esc(m['t2'])}</b> [{badge} {esc(m['format'])}]\n"
             f"   🏆 {esc(m['series'])}\n"
-            f"   🏟 {esc(m['venue'])} (Par: <b>{m['par_score']}</b> | Chase: <b>{m['chase_pct']}%</b>)\n"
+            f"   🏟 {esc(m['venue'])}\n"
             f"   ⏰ Pre-Toss: <b>{m['pre_toss_bdt']}</b> | Toss: <b>{m['toss_bdt']}</b> | Start: <b>{m['start_bdt']}</b>"
         )
 
-    lines.append("\n🔒 <i>Zero-Credit Gate Active: বট শুধু নির্ধারিত টস ও সেশন উইন্ডোতে জাগবে।</i>")
+    lines.append("\n🔒 <i>Zero-Credit Gate Active: শুধু মেজর ও ইন্টারন্যাশনাল ম্যাচের উইন্ডোতে অ্যালার্ট আসবে।</i>")
     return "\n".join(lines)
 
 
