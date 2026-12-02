@@ -53,7 +53,6 @@ def save_state(state: dict):
 
 
 def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
-    """Opening Odds vs Pre-Toss Odds মিলিয়ে STEAM / DRIFT বের করে।"""
     o1_open = m.get("open_t1_odds")
     o2_open = m.get("open_t2_odds")
     o1_now = curr_odds.get("t1_odds")
@@ -87,28 +86,43 @@ def run():
     state = load_state()
     state_changed = False
 
-    # ==================== ১. ডেইলি শিডিউল সিঙ্ক (১২:০২ AM BDT বা নতুন দিন শুরু হলে) ====================
+    # ==================== ১. ডেইলি শিডিউল সিঙ্ক + রাতের রানিং ম্যাচ ক্যারি-ওভার ====================
     if state.get("daily_synced_date") != today_str:
         prev_date = state.get("daily_synced_date")
-        if prev_date and state.get("matches"):
-            state.setdefault("history", {})[prev_date] = state["matches"]
+        prev_matches = state.get("matches", [])
+        if prev_date and prev_matches:
+            state.setdefault("history", {})[prev_date] = prev_matches
             keys = sorted(state["history"].keys())
             if len(keys) > 30:
                 for old_k in keys[:-30]:
                     del state["history"][old_k]
 
+        # রাত ১২টার পরও যেসব রাতের ম্যাচ শেষ হয়নি, সেগুলো মুছবে না
+        carry_over = [
+            old_m for old_m in prev_matches
+            if not old_m.get("post_match_sent") and (now_ts - old_m.get("start_ts", 0)) <= 28800
+        ]
+
         todays_matches, health = fetch_todays_matches()
+        seen_ids = {m["match_id"] for m in carry_over}
+        merged_matches = list(carry_over)
+        for tm in todays_matches:
+            if tm["match_id"] not in seen_ids:
+                merged_matches.append(tm)
+                seen_ids.add(tm["match_id"])
+
         state["daily_synced_date"] = today_str
-        state["matches"] = todays_matches
+        state["matches"] = merged_matches
         radar_msg = format_midnight_radar(today_str, todays_matches, health)
         send_telegram(radar_msg)
-        save_state(state)
-        print(f"[Daily Sync] Synced {len(todays_matches)} Tier-1 matches for {today_str} BDT.")
-        return
+        state_changed = True
+        print(f"[Daily Sync] Synced {len(todays_matches)} new + {len(carry_over)} active night matches.")
 
     # ==================== ২. ZERO-CREDIT LOCAL GATE ====================
     matches = state.get("matches", [])
     if not matches:
+        if state_changed:
+            save_state(state)
         print("[Zero-Credit Sleep] No Tier-1 matches scheduled today. 0 API calls used.")
         return
 
@@ -120,16 +134,18 @@ def run():
 
         if not m.get("pre_toss_sent") and (pre_toss_ts <= now_ts < toss_ts):
             active_tasks.append((m, "PRE_TOSS"))
-        elif not m.get("post_toss_sent") and (toss_ts <= now_ts <= start_ts + 3600):
+        elif not m.get("post_toss_sent") and (toss_ts <= now_ts <= start_ts + 4500):
             active_tasks.append((m, "POST_TOSS"))
-        elif not m.get("session_sent") and (start_ts + 900 <= now_ts <= start_ts + 5400):
+        elif not m.get("session_sent") and (start_ts + 900 <= now_ts <= start_ts + 6600):
             active_tasks.append((m, "SESSION_PP"))
-        elif not m.get("innings_sent") and (start_ts + 3600 <= now_ts <= start_ts + 9000):
+        elif not m.get("innings_sent") and (start_ts + 3600 <= now_ts <= start_ts + 11400):
             active_tasks.append((m, "INNINGS_BREAK"))
         elif not m.get("post_match_sent") and (now_ts >= start_ts + 7200):
             active_tasks.append((m, "POST_MATCH"))
 
     if not active_tasks:
+        if state_changed:
+            save_state(state)
         print(f"[Zero-Credit Sleep] {now_bdt.strftime('%I:%M %p BDT')} — No match in active window. 0 API calls used.")
         return
 
@@ -149,7 +165,7 @@ def run():
 
         elif stage == "POST_TOSS":
             center = fetch_match_center(m["match_id"])
-            if not center.get("toss_winner") and now_ts < (m["start_ts"] + 600):
+            if not center.get("toss_winner") and now_ts < (m["start_ts"] + 900):
                 print(f"[Wait Toss] {m['t1']} vs {m['t2']} toss not published yet.")
                 continue
 
@@ -178,7 +194,8 @@ def run():
             if not innings:
                 continue
             inn1 = innings[0]
-            if 4.5 <= inn1["overs"] <= 12.0 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
+            # ক্রন দেরি হলেও ১৫ ওভার পর্যন্ত ১ম ইনিংস রিভিউ ক্যাচ করবে
+            if 4.5 <= inn1["overs"] <= 15.0 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
                 weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
                 msg = format_session_alert(m, inn1, weather)
                 if send_telegram(msg):
@@ -192,9 +209,10 @@ def run():
                 continue
             inn1 = innings[0]
             state_low = (center.get("state") or "").lower()
+            # ২য় ইনিংসের ৮ ওভারের মধ্যে ক্রন রান হলেও ইনিংস ব্রেক কল ক্যাচ করবে
             is_break = (
                 "innings break" in state_low
-                or (len(innings) == 2 and innings[1]["overs"] <= 3.0)
+                or (len(innings) == 2 and innings[1]["overs"] <= 8.0)
                 or (len(innings) == 1 and (inn1["overs"] >= 19.5 or inn1["wickets"] == 10))
             )
             if is_break and inn1["runs"] > 0:
