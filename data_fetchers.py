@@ -78,7 +78,7 @@ def _rapid_get(host: str, path: str, params: dict = None) -> dict:
         "x-rapidapi-host": host
     }
     try:
-        time.sleep(0.35)  # Rate-limit/API cross এড়াতে সেফ গ্যাপ
+        time.sleep(0.35)
         res = requests.get(url, headers=headers, params=params, timeout=15)
         if res.status_code == 200:
             return res.json()
@@ -97,7 +97,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
 
     raw_matches = []
 
-    # ১. লাইভ ও আপকামিং মেইন ফিড
     for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
         data = _rapid_get(CRICBUZZ_HOST, endpoint)
         if data:
@@ -114,7 +113,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
                             info["seriesName"] = s_name
                         raw_matches.append((info, m_type, ""))
 
-    # ২. ডেডিকেটেড Schedule ফিড (যাতে রাত ৮:০০ / ৮:৩০-এর ডাবল-হেডার ম্যাচ কখনো বাদ না পড়ে)
     for cat in ["international", "league", "women"]:
         s_data = _rapid_get(CRICBUZZ_HOST, f"/schedule/v1/{cat}")
         if s_data:
@@ -148,7 +146,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
         match_date_str = start_bdt.strftime("%Y-%m-%d")
         state_str = (info.get("state") or "").lower()
 
-        # স্ট্রিক্ট BDT ডেট লক: আজকের ম্যাচ অথবা বর্তমানে রানিং লাইভ ম্যাচ
         is_today = (match_date_str == today_str)
         is_recent_live = (state_str in ["in progress", "toss", "innings break"] and (now_ts - start_ts) <= 18000)
         if not (is_today or is_recent_live):
@@ -224,27 +221,27 @@ def fetch_todays_matches() -> tuple[list, dict]:
 
 
 def fetch_match_center(match_id: str) -> dict:
-    """টস রেজাল্ট, আসল ওভারসহ লাইভ স্কোরকার্ড এবং কনফার্মড Playing XI আনে।"""
+    """matchHeader ও Scorecard থেকে আসল টস রেজাল্ট, Playing XI এবং ফাইনাল রেজাল্ট আনে।"""
     info = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{match_id}")
     scard = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{match_id}/scard")
 
-    toss_winner = ""
-    toss_decision = ""
-    toss_res = info.get("tossResults", {})
-    if toss_res:
-        toss_winner = toss_res.get("tossWinnerName", "")
-        toss_decision = toss_res.get("decision", "")
+    mheader = scard.get("matchHeader") or info.get("matchHeader") or {}
+    toss_res = mheader.get("tossResults") or info.get("tossResults") or {}
 
-    status = info.get("status") or scard.get("status", "")
-    state = info.get("state") or scard.get("state", "")
+    toss_winner = toss_res.get("tossWinnerName", "")
+    toss_decision = toss_res.get("decision", "")
+
+    status = mheader.get("status") or scard.get("status") or info.get("status", "")
+    state = mheader.get("state") or scard.get("state") or info.get("state", "")
 
     innings_data = []
     xi_team1 = []
     xi_team2 = []
 
     for idx, inn in enumerate(scard.get("scoreCard", [])):
-        bat_team = inn.get("batTeamDetails", {}).get("batTeamShortName", "")
-        bat_full = inn.get("batTeamDetails", {}).get("batTeamName", bat_team)
+        bat_det = inn.get("batTeamDetails", {})
+        bat_team = bat_det.get("batTeamShortName", "")
+        bat_full = bat_det.get("batTeamName", bat_team)
         score_det = inn.get("scoreDetails", {})
         runs = int(score_det.get("runs", 0) or 0)
         wkts = int(score_det.get("wickets", 0) or 0)
@@ -256,12 +253,19 @@ def fetch_match_center(match_id: str) -> dict:
             "wickets": wkts,
             "overs": overs
         })
-        batsmen = inn.get("batTeamDetails", {}).get("batsmenData", {})
+        batsmen = bat_det.get("batsmenData", {})
         names = [b.get("batName") for b in batsmen.values() if b.get("batName")]
         if idx == 0 and names:
             xi_team1 = names
         elif idx == 1 and names:
             xi_team2 = names
+
+    t1_info = mheader.get("team1") or info.get("team1") or {}
+    t2_info = mheader.get("team2") or info.get("team2") or {}
+    if not xi_team1 and t1_info.get("playerDetails"):
+        xi_team1 = [p.get("name") for p in t1_info["playerDetails"] if not p.get("substitute") and p.get("name")]
+    if not xi_team2 and t2_info.get("playerDetails"):
+        xi_team2 = [p.get("name") for p in t2_info["playerDetails"] if not p.get("substitute") and p.get("name")]
 
     return {
         "toss_winner": toss_winner,
