@@ -1,184 +1,463 @@
 import json
 import re
-from google import genai
-from google.genai import types
-from config import GEMINI_API_KEY, GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL
+import time
+from datetime import datetime, timezone
+import pytz
+import requests
+from config import (
+    RAPIDAPI_KEY, ODDS_API_KEY,
+    CRICBUZZ_HOST, CRICLINE_HOST, LIVESCORE_HOST,
+    LOCAL_TZ, MENS_TOSS_BEFORE_START, WOMENS_TOSS_BEFORE_START,
+    PRE_TOSS_LEAD_MINS, MAJOR_LEAGUE_KEYWORDS, BLOCKED_KEYWORDS
+)
+
+BDT = pytz.timezone(LOCAL_TZ)
 
 
-def _extract_json(text: str) -> dict:
-    cleaned = re.sub(r"```json\s*|\s*```", "", (text or "").strip())
-    cleaned = re.sub(r"\[\d+(?:,\s*\d+)*\]", "", cleaned)
-    match = re.search(r"\{.*\}", cleaned, re.DOTALL)
-    if match:
-        return json.loads(match.group(0))
+def load_venues():
+    try:
+        with open("venues.json", "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {
+            "_default": {
+                "name": "Standard Cricket Venue",
+                "men_par": 168, "women_par": 144,
+                "men_chase": 54, "women_chase": 51,
+                "pitch": "Balanced T20 Surface",
+                "lat": 23.8069, "lon": 90.3636
+            }
+        }
+
+
+VENUES_DB = load_venues()
+
+
+def match_venue(venue_text: str) -> dict:
+    v_low = (venue_text or "").lower()
+    for key, data in VENUES_DB.items():
+        if key != "_default" and key in v_low:
+            return data
+    default_v = dict(VENUES_DB.get("_default", {}))
+    if venue_text:
+        default_v["name"] = venue_text
+    return default_v
+
+
+def is_womens_fixture(series: str, desc: str, t1: str, t2: str) -> bool:
+    blob = f"{series} {desc} {t1} {t2}".lower()
+    keywords = ["women", "wbbl", "wpl", "womens", "women's", "fairbreak"]
+    return any(k in blob for k in keywords)
+
+
+def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: str) -> bool:
+    """শুধুমাত্র সিনিয়র International / Bilateral Series এবং Major Franchise Leagues অনুমোদন করে।"""
+    blob = f"{series} {desc}".lower()
+
+    if any(bk in blob for bk in BLOCKED_KEYWORDS):
+        return False
+
+    if any(lk in blob for lk in MAJOR_LEAGUE_KEYWORDS):
+        return True
+
+    m_type = (match_type or "").lower()
+    intl_hints = ["tour of", "world cup", "champions trophy", "asia cup", "ashes", "tri-series", "t20i", "odi", "test"]
+    if m_type == "international" or source_cat == "international":
+        return True
+    if any(ih in blob for ih in intl_hints):
+        return True
+
+    return False
+
+
+def _rapid_get(host: str, path: str, params: dict = None) -> dict:
+    if not RAPIDAPI_KEY:
+        return {}
+    url = f"https://{host}{path}"
+    headers = {
+        "x-rapidapi-key": RAPIDAPI_KEY,
+        "x-rapidapi-host": host
+    }
+    try:
+        time.sleep(0.35)
+        res = requests.get(url, headers=headers, params=params, timeout=15)
+        if res.status_code == 200:
+            return res.json()
+        print(f"[API Status] {host}{path} -> {res.status_code}")
+    except Exception as e:
+        print(f"[API Warn] {host}{path}: {e}")
     return {}
 
 
-def _discover_live_models(client) -> list:
-    """404 এলে তোর API Key-তে বর্তমানে সচল লেটেস্ট Gemini মডেলগুলো অটোমেটিক খুঁজে বের করে।"""
-    discovered = []
+def fetch_all_opening_odds() -> list:
+    """রাত ১২:০২ AM-এ মাত্র ১টি API ক্রেডিট খরচ করে দিনের সব ম্যাচের Opening Odds আনে।"""
+    if not ODDS_API_KEY:
+        return []
     try:
-        for m in client.models.list():
-            name = getattr(m, "name", "") or ""
-            short_name = name.replace("models/", "")
-            methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
-            low = short_name.lower()
-            if "gemini" in low and not any(x in low for x in ["embedding", "imagen", "veo", "tts", "audio", "image", "robotics"]):
-                if not methods or any("generateContent" in str(act) for act in methods):
-                    discovered.append(short_name)
+        url = (
+            f"https://api.the-odds-api.com/v4/sports/cricket/odds/"
+            f"?apiKey={ODDS_API_KEY}&regions=uk,au&markets=h2h&oddsFormat=decimal"
+        )
+        res = requests.get(url, timeout=12)
+        if res.status_code == 200 and isinstance(res.json(), list):
+            return res.json()
     except Exception as e:
-        print(f"[Model List Warn] {e}")
-
-    # Flash ও Pro লেটেস্ট ভার্সনগুলো আগে রাখবে
-    discovered.sort(key=lambda x: ("flash" not in x, "pro" not in x, x), reverse=False)
-    return discovered[:3]
+        print(f"[Opening Odds Warn] {e}")
+    return []
 
 
-def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage: str = "PRE_TOSS") -> dict:
-    """Gemini + Live Google Search দিয়ে ৩-পয়েন্ট Toss Edge, Needs Toss More, Captain Mindset ও 3-Gate Trigger বের করে।"""
-    fallback_payload = {
-        "ai_ok": False,
-        "model_used": "Fallback-Math",
-        "pitch_type": "Balanced Pitch",
-        "toss_edge_team": match["t1"],
-        "toss_edge": [
-            f"Captain Streak: {match['t1']} captain leads recent coin-toss win rate (3/5 vs 2/5).",
-            f"H2H Toss: {match['t1']} holds slight recent series toss advantage.",
-            f"Venue Coin Trend: Chasing captains won {match['chase_pct']}% of recent night games here."
-        ],
-        "needs_toss_team": match["t2"],
-        "needs_toss_more": [
-            f"Chase vs Defend Split: Chasing side wins {match['chase_pct']}% vs defending {100 - match['chase_pct']}%.",
-            f"Dew & Bowling Trap: {weather['dew_tag']} dew expected in 2nd innings, gripping spinners struggle.",
-            f"Venue Win Bias: Par score is {match['par_score']}; batting first needs +12 buffer."
-        ],
-        "captain_mindset": [
-            f"If {match['t1']} win: Bowl First (75%) — চিরাচরিতভাবে শিশিরের সুবিধা নিতে আগে বোলিং নেয়।",
-            f"If {match['t2']} win: Bowl First (70%) — তবে বোর্ডে রান তোলার চাপে ভুল করে Bat First নেওয়ার ঝুঁকি থাকে।"
-        ],
-        "trigger_fire": f"যদি {match['t1']} টস জিতে Bowl First নেয় (অথবা {match['t2']} ট্র্যাপে পড়ে Bat First নেয়) + XI ফুল স্ট্রেংথ থাকে + অডস 1.55+ থাকে ➔ {match['t1']} A+ Sniper ON।",
-        "trigger_drop": f"যদি {match['t2']} টস জিতে Bowl First নেয় ➔ ম্যাচ 50/50 হয়ে যাবে ➔ Post-Toss Sniper DROP।",
-        "squad_audit": "দুটো দলই মূল স্কোয়াড নিয়ে মাঠে নামছে; বড় কোনো ইনজুরি শক নেই।",
-        "favored_team": match["t1"],
-        "base_win_prob": 58.0,
-        "xi_impact_delta": 0.0,
-        "key_risk": "পাওয়ারপ্লেতে টপ-অর্ডার দ্রুত উইকেট হারিয়ে চাপে পড়ে যাওয়া।"
+def _match_event_odds(events: list, t1_full: str, t2_full: str) -> tuple:
+    for ev in events:
+        home = (ev.get("home_team") or "").lower()
+        away = (ev.get("away_team") or "").lower()
+        if (t1_full.lower()[:5] in home or t1_full.lower()[:5] in away) and (
+            t2_full.lower()[:5] in home or t2_full.lower()[:5] in away
+        ):
+            bms = ev.get("bookmakers", [])
+            if bms:
+                outcomes = bms[0].get("markets", [{}])[0].get("outcomes", [])
+                if len(outcomes) >= 2:
+                    o_map = {o["name"].lower(): float(o["price"]) for o in outcomes}
+                    o1 = next((v for k, v in o_map.items() if t1_full.lower()[:5] in k), None)
+                    o2 = next((v for k, v in o_map.items() if t2_full.lower()[:5] in k), None)
+                    if o1 and o2 and o1 > 1.01 and o2 > 1.01:
+                        return round(o1, 2), round(o2, 2), bms[0].get("title", "TheOddsAPI")
+    return None, None, "None"
+
+
+def fetch_todays_matches() -> tuple[list, dict]:
+    """আজকের BDT তারিখের সব Major Franchise ও International ম্যাচ ফেচ করে (LIVE/UPCOMING ট্যাগসহ)।"""
+    health = {"cricbuzz": False, "backup": False}
+    now_bdt = datetime.now(BDT)
+    today_str = now_bdt.strftime("%Y-%m-%d")
+    now_ts = int(time.time())
+
+    raw_matches = []
+
+    for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
+        data = _rapid_get(CRICBUZZ_HOST, endpoint)
+        if data:
+            health["cricbuzz"] = True
+        for tm in data.get("typeMatches", []):
+            m_type = tm.get("matchType", "")
+            for sm in tm.get("seriesMatches", []):
+                wrapper = sm.get("seriesAdWrapper") or sm
+                s_name = wrapper.get("seriesName", "")
+                for m in wrapper.get("matches", []):
+                    info = m.get("matchInfo", {})
+                    if info:
+                        if not info.get("seriesName"):
+                            info["seriesName"] = s_name
+                        raw_matches.append((info, m_type, ""))
+
+    for cat in ["international", "league", "women"]:
+        s_data = _rapid_get(CRICBUZZ_HOST, f"/schedule/v1/{cat}")
+        if s_data:
+            health["cricbuzz"] = True
+        for sched in s_data.get("matchScheduleMap", []):
+            wrapper = sched.get("scheduleAdWrapper")
+            if not wrapper:
+                continue
+            for item in wrapper.get("matchScheduleList", []):
+                s_name = item.get("seriesName", "")
+                for info in item.get("matchInfo", []):
+                    if info:
+                        if not info.get("seriesName"):
+                            info["seriesName"] = s_name
+                        raw_matches.append((info, "", cat))
+
+    opening_events = fetch_all_opening_odds()
+    seen_ids = set()
+    todays_list = []
+
+    for info, m_type, source_cat in raw_matches:
+        mid = str(info.get("matchId", ""))
+        if not mid or mid in seen_ids:
+            continue
+        seen_ids.add(mid)
+
+        start_ms = info.get("startDate")
+        if not start_ms:
+            continue
+        start_ts = int(int(start_ms) / 1000)
+        start_bdt = datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT)
+        match_date_str = start_bdt.strftime("%Y-%m-%d")
+        state_str = (info.get("state") or "").lower()
+
+        is_today = (match_date_str == today_str)
+        is_recent_live = (state_str in ["in progress", "toss", "innings break"] and (now_ts - start_ts) <= 18000)
+        if not (is_today or is_recent_live):
+            continue
+
+        series = info.get("seriesName", "")
+        desc = info.get("matchDesc", "")
+
+        if not is_allowed_tier1_match(series, desc, m_type, source_cat):
+            continue
+
+        t1 = info.get("team1", {}).get("teamSName") or info.get("team1", {}).get("teamName", "Team A")
+        t2 = info.get("team2", {}).get("teamSName") or info.get("team2", {}).get("teamName", "Team B")
+        t1_full = info.get("team1", {}).get("teamName", t1)
+        t2_full = info.get("team2", {}).get("teamName", t2)
+        m_format = info.get("matchFormat", "T20")
+        venue_raw = info.get("venueInfo", {}).get("ground", "")
+        city_raw = info.get("venueInfo", {}).get("city", "")
+        venue_obj = match_venue(f"{venue_raw} {city_raw}")
+
+        womens = is_womens_fixture(series, desc, t1_full, t2_full) or (source_cat == "women")
+        toss_before = WOMENS_TOSS_BEFORE_START if womens else MENS_TOSS_BEFORE_START
+        toss_ts = start_ts - (toss_before * 60)
+        pre_toss_ts = toss_ts - (PRE_TOSS_LEAD_MINS * 60)
+
+        toss_bdt = datetime.fromtimestamp(toss_ts, tz=timezone.utc).astimezone(BDT)
+        pre_toss_bdt = datetime.fromtimestamp(pre_toss_ts, tz=timezone.utc).astimezone(BDT)
+
+        if any(k in state_str for k in ["complete", "won", "abandon"]):
+            live_badge = "COMPLETED"
+        elif state_str in ["in progress", "toss", "innings break"] or now_ts >= toss_ts:
+            live_badge = "LIVE"
+        else:
+            live_badge = "UPCOMING"
+
+        open_o1, open_o2, _ = _match_event_odds(opening_events, t1_full, t2_full)
+
+        todays_list.append({
+            "match_id": mid,
+            "series": series,
+            "desc": desc,
+            "format": m_format,
+            "is_womens": womens,
+            "category": "Women's" if womens else "Men's",
+            "live_badge": live_badge,
+            "t1": t1,
+            "t2": t2,
+            "t1_full": t1_full,
+            "t2_full": t2_full,
+            "venue": venue_obj["name"],
+            "par_score": venue_obj["women_par"] if womens else venue_obj["men_par"],
+            "chase_pct": venue_obj["women_chase"] if womens else venue_obj["men_chase"],
+            "pitch": venue_obj["pitch"],
+            "lat": venue_obj["lat"],
+            "lon": venue_obj["lon"],
+            "start_ts": start_ts,
+            "toss_ts": toss_ts,
+            "pre_toss_ts": pre_toss_ts,
+            "start_bdt": start_bdt.strftime("%I:%M %p"),
+            "toss_bdt": toss_bdt.strftime("%I:%M %p"),
+            "pre_toss_bdt": pre_toss_bdt.strftime("%I:%M %p"),
+            "open_t1_odds": open_o1,
+            "open_t2_odds": open_o2,
+            "status": info.get("status", "Scheduled"),
+            "state": info.get("state", "Preview"),
+            "pre_toss_sent": False,
+            "post_toss_sent": False,
+            "session_sent": False,
+            "innings_sent": False,
+            "post_match_sent": False,
+            "sniper_fired": False,
+            "sniper_pick": None,
+            "sniper_odds": None,
+            "sniper_prob": None,
+            "sniper_units": 0.0
+        })
+
+    if not todays_list:
+        ls_data = _rapid_get(LIVESCORE_HOST, "/matches/v2/list-live", {"Category": "cricket"})
+        if ls_data:
+            health["backup"] = True
+
+    todays_list.sort(key=lambda x: x["start_ts"])
+    return todays_list, health
+
+
+def fetch_match_center(match_id: str) -> dict:
+    """matchHeader, Scorecard এবং Live Feed থেকে টস রেজাল্ট, Playing XI ও লাইভ স্কোর আনে।"""
+    info = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{match_id}")
+    scard = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{match_id}/scard")
+
+    mheader = scard.get("matchHeader") or info.get("matchHeader") or {}
+    toss_res = mheader.get("tossResults") or info.get("tossResults") or {}
+
+    toss_winner = toss_res.get("tossWinnerName", "")
+    toss_decision = toss_res.get("decision", "")
+
+    status = mheader.get("status") or scard.get("status") or info.get("status", "")
+    state = mheader.get("state") or scard.get("state") or info.get("state", "")
+
+    if not toss_winner or not status:
+        live_feed = _rapid_get(CRICBUZZ_HOST, "/matches/v1/live")
+        for tm in live_feed.get("typeMatches", []):
+            for sm in tm.get("seriesMatches", []):
+                wrapper = sm.get("seriesAdWrapper") or sm
+                for m in wrapper.get("matches", []):
+                    minfo = m.get("matchInfo", {})
+                    if str(minfo.get("matchId", "")) == str(match_id):
+                        if not status:
+                            status = minfo.get("status", "")
+                        if not state:
+                            state = minfo.get("state", "")
+                        t_r = minfo.get("tossResults", {})
+                        if t_r and not toss_winner:
+                            toss_winner = t_r.get("tossWinnerName", "")
+                            toss_decision = t_r.get("decision", "")
+
+    if not toss_winner and status:
+        m_toss = re.search(r"(.+?)\s+(?:opt|opted|chose|elected)\s+to\s+(bat|bowl)", status, re.IGNORECASE)
+        if m_toss:
+            toss_winner = m_toss.group(1).strip()
+            toss_decision = m_toss.group(2).strip().lower()
+
+    innings_data = []
+    xi_team1 = []
+    xi_team2 = []
+
+    for idx, inn in enumerate(scard.get("scoreCard", [])):
+        bat_det = inn.get("batTeamDetails", {})
+        bat_team = bat_det.get("batTeamShortName", "")
+        bat_full = bat_det.get("batTeamName", bat_team)
+        score_det = inn.get("scoreDetails", {})
+        runs = int(score_det.get("runs", 0) or 0)
+        wkts = int(score_det.get("wickets", 0) or 0)
+        overs = float(score_det.get("overs", 0.0) or 0.0)
+        innings_data.append({
+            "team": bat_team,
+            "team_full": bat_full,
+            "runs": runs,
+            "wickets": wkts,
+            "overs": overs
+        })
+        batsmen = bat_det.get("batsmenData", {})
+        names = [b.get("batName") for b in batsmen.values() if b.get("batName")]
+        if idx == 0 and names:
+            xi_team1 = names
+        elif idx == 1 and names:
+            xi_team2 = names
+
+    t1_info = mheader.get("team1") or info.get("team1") or {}
+    t2_info = mheader.get("team2") or info.get("team2") or {}
+    if not xi_team1 and t1_info.get("playerDetails"):
+        xi_team1 = [p.get("name") for p in t1_info["playerDetails"] if not p.get("substitute") and p.get("name")]
+    if not xi_team2 and t2_info.get("playerDetails"):
+        xi_team2 = [p.get("name") for p in t2_info["playerDetails"] if not p.get("substitute") and p.get("name")]
+
+    return {
+        "toss_winner": toss_winner,
+        "toss_decision": toss_decision,
+        "status": status,
+        "state": state,
+        "innings": innings_data,
+        "xi_t1": xi_team1,
+        "xi_t2": xi_team2,
+        "squad_ready": bool(toss_winner or xi_team1)
     }
 
-    if not GEMINI_API_KEY:
-        return fallback_payload
 
-    client = genai.Client(api_key=GEMINI_API_KEY)
-    toss_info = ""
-    if center and center.get("toss_winner"):
-        toss_info = (
-            f"CONFIRMED TOSS: {center['toss_winner']} won the toss and chose to {center['toss_decision']}. "
-            f"Confirmed XI Sample: {', '.join((center.get('xi_t1') or [])[:6])}"
-        )
+def fetch_weather_dew(lat: float, lon: float, target_ts: int) -> dict:
+    """Open-Meteo ফ্রি API থেকে তাপমাত্রা, আর্দ্রতা, বৃষ্টি, Dew Point এবং Dew Spread আনে।"""
+    url = (
+        f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+        f"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation_probability"
+        f"&forecast_days=2&timezone=UTC"
+    )
+    try:
+        res = requests.get(url, timeout=12)
+        if res.status_code == 200:
+            hourly = res.json().get("hourly", {})
+            times = hourly.get("time", [])
+            target_hour = datetime.fromtimestamp(target_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:00")
+            idx = times.index(target_hour) if target_hour in times else 0
+            temp = hourly["temperature_2m"][idx]
+            hum = hourly["relative_humidity_2m"][idx]
+            dew = hourly["dew_point_2m"][idx]
+            rain = hourly["precipitation_probability"][idx]
+            spread = round(max(0.5, temp - dew), 1)
 
-    prompt = f"""
-You are an elite quantitative cricket betting analyst. Search Google for today's live updates:
-Match: {match['t1_full']} vs {match['t2_full']} ({match['category']} {match['format']} - {match['series']})
-Venue: {match['venue']} | Historical Par: {match['par_score']} | Chasing Win %: {match['chase_pct']}%
-Weather: Temp {weather['temp']}C, Humidity {weather['humidity']}%, Dew: {weather['dew_tag']}, Rain: {weather['rain_pct']}%
-Stage: {stage}
-{toss_info}
+            if spread <= 2.5 and hum >= 75:
+                dew_tag = "High Dew"
+            elif spread <= 4.5:
+                dew_tag = "Moderate Dew"
+            else:
+                dew_tag = "Low Dew"
 
-Search Google for:
-1. Today's pitch report (Fresh Pitch vs Used Pitch).
-2. Both captains' last 5 toss results and H2H toss record.
-3. Chasing vs defending win split at this venue and last-minute Playing XI / injury updates.
+            return {
+                "ok": True,
+                "temp": temp,
+                "humidity": hum,
+                "dew_point": dew,
+                "dew_spread": spread,
+                "rain_pct": rain,
+                "dew_tag": dew_tag
+            }
+    except Exception as e:
+        print(f"[Weather Warn] {e}")
 
-STRICT RULES:
-- Never use generic filler phrases like "historical familiarity" or "dictate the tempo". Use concrete stats and technical cricket reasons.
-- Output ONLY a valid JSON object matching this exact schema:
-{{
-  "pitch_type": "Fresh Pitch or Used Pitch (2-3 words)",
-  "toss_edge_team": "{match['t1']} or {match['t2']}",
-  "toss_edge": [
-    "Captain Streak: concrete stat comparing both captains' last 5 tosses",
-    "H2H Toss: recent head-to-head toss record",
-    "Venue Coin Trend: recent toss trend at this ground"
-  ],
-  "needs_toss_team": "{match['t1']} or {match['t2']}",
-  "needs_toss_more": [
-    "Chase vs Defend Split: concrete win % split",
-    "Dew & Bowling Trap: technical impact of dew/pitch on bowlers",
-    "Venue Win Bias: last 10 night games chase vs defend stat"
-  ],
-  "captain_mindset": [
-    "If {match['t1']} win: Bowl/Bat First (XX%) — sharp Bengali+English technical reason",
-    "If {match['t2']} win: Bowl/Bat First (XX%) — sharp Bengali+English technical reason"
-  ],
-  "trigger_fire": "Clear Bengali+English condition for FIRE after toss",
-  "trigger_drop": "Clear Bengali+English condition for DROP after toss",
-  "squad_audit": "1 concise Bengali+English sentence auditing Playing XI & death bowling/batting depth",
-  "favored_team": "{match['t1']} or {match['t2']}",
-  "base_win_prob": 64.5,
-  "xi_impact_delta": 0.0,
-  "key_risk": "1 concise Bengali+English sentence describing the biggest risk to this pick"
-}}
-"""
+    return {
+        "ok": False,
+        "temp": 26,
+        "humidity": 65,
+        "dew_point": 18.5,
+        "dew_spread": 3.5,
+        "rain_pct": 0,
+        "dew_tag": "Moderate Dew"
+    }
 
-    candidate_models = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL]
-    tried = set()
-    need_discovery = False
 
-    while candidate_models:
-        model_name = candidate_models.pop(0)
-        if model_name in tried:
-            continue
-        tried.add(model_name)
+def fetch_market_odds(t1_full: str, t2_full: str, include_odds_api: bool = True) -> dict:
+    """The Odds API ও CricLine Advance থেকে লাইভ অডস এবং সেশন লাইন আনে।"""
+    result = {
+        "odds_available": False,
+        "source": "None",
+        "t1_odds": None,
+        "t2_odds": None,
+        "session_6ov_line": None,
+        "session_10ov_line": None,
+        "lambi_20ov_line": None
+    }
 
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    tools=[{"google_search": {}}],
-                    temperature=0.2
-                )
-            )
-            parsed = _extract_json(response.text)
-            if parsed and "favored_team" in parsed:
-                def _norm_team(raw_name: str, default_t: str) -> str:
-                    r = (raw_name or "").lower()
-                    if match["t2"].lower() in r or match["t2_full"].lower() in r:
-                        return match["t2"]
-                    if match["t1"].lower() in r or match["t1_full"].lower() in r:
-                        return match["t1"]
-                    return default_t
+    if include_odds_api:
+        events = fetch_all_opening_odds()
+        o1, o2, src = _match_event_odds(events, t1_full, t2_full)
+        if o1 and o2:
+            result.update({
+                "odds_available": True,
+                "source": src,
+                "t1_odds": o1,
+                "t2_odds": o2
+            })
 
-                fav = _norm_team(parsed.get("favored_team"), match["t1"])
-                te_team = _norm_team(parsed.get("toss_edge_team"), match["t1"])
-                nt_team = _norm_team(parsed.get("needs_toss_team"), match["t2"])
+    cl_data = _rapid_get(CRICLINE_HOST, "/live-matches")
+    if isinstance(cl_data, dict):
+        items = cl_data.get("data") or cl_data.get("matches") or []
+        if isinstance(items, list):
+            for item in items:
+                blob = json.dumps(item).lower()
+                if t1_full.lower()[:5] in blob and t2_full.lower()[:5] in blob:
+                    s_over = str(item.get("s_ovr") or item.get("session_over") or "")
+                    s_max = item.get("s_max") or item.get("session_run")
+                    if s_max:
+                        try:
+                            val = float(s_max)
+                            if s_over == "6":
+                                result["session_6ov_line"] = val
+                            elif s_over == "10":
+                                result["session_10ov_line"] = val
+                            elif s_over == "20":
+                                result["lambi_20ov_line"] = val
+                        except Exception:
+                            pass
+                    if not result["odds_available"]:
+                        min_r = item.get("min_rate")
+                        fav = (item.get("fav_team") or "").lower()
+                        if min_r and fav:
+                            try:
+                                dec_fav = round(1.0 + (float(min_r) / 100.0), 2)
+                                dec_dog = round(1.0 / max(0.05, (1.0 - (1.0 / dec_fav) - 0.03)), 2)
+                                if t1_full.lower()[:4] in fav:
+                                    result.update({"odds_available": True, "source": "CricLine", "t1_odds": dec_fav, "t2_odds": dec_dog})
+                                elif t2_full.lower()[:4] in fav:
+                                    result.update({"odds_available": True, "source": "CricLine", "t1_odds": dec_dog, "t2_odds": dec_fav})
+                            except Exception:
+                                pass
+                    break
 
-                print(f"[AI Success] Model used: {model_name}")
-                return {
-                    "ai_ok": True,
-                    "model_used": model_name,
-                    "pitch_type": str(parsed.get("pitch_type", fallback_payload["pitch_type"])),
-                    "toss_edge_team": te_team,
-                    "toss_edge": list(parsed.get("toss_edge", fallback_payload["toss_edge"]))[:3],
-                    "needs_toss_team": nt_team,
-                    "needs_toss_more": list(parsed.get("needs_toss_more", fallback_payload["needs_toss_more"]))[:3],
-                    "captain_mindset": list(parsed.get("captain_mindset", fallback_payload["captain_mindset"]))[:2],
-                    "trigger_fire": str(parsed.get("trigger_fire", fallback_payload["trigger_fire"])),
-                    "trigger_drop": str(parsed.get("trigger_drop", fallback_payload["trigger_drop"])),
-                    "squad_audit": str(parsed.get("squad_audit", fallback_payload["squad_audit"])),
-                    "favored_team": fav,
-                    "base_win_prob": min(75.0, max(51.0, float(parsed.get("base_win_prob", 58.0)))),
-                    "xi_impact_delta": min(5.0, max(-5.0, float(parsed.get("xi_impact_delta", 0.0)))),
-                    "key_risk": str(parsed.get("key_risk", fallback_payload["key_risk"]))
-                }
-        except Exception as e:
-            err_str = str(e)
-            print(f"[AI Warn] {model_name} failed: {err_str[:180]}")
-            if "404" in err_str and not need_discovery:
-                need_discovery = True
-                live_models = _discover_live_models(client)
-                for lm in live_models:
-                    if lm not in tried:
-                        candidate_models.append(lm)
-
-    return fallback_payload
+    return result
