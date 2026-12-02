@@ -40,89 +40,112 @@ def devig_odds(odds_a: float, odds_b: float) -> tuple[float, float]:
 
 
 def compute_adaptive_par(base_par: int, dew_tag: str) -> int:
-    if "Heavy Dew" in dew_tag:
+    if dew_tag == "High":
         return base_par + 6
-    if "Moderate" in dew_tag:
+    if dew_tag == "Moderate":
         return base_par + 3
     return base_par
 
 
+def compute_dls_projection(runs: int, wickets: int, overs: float, adap_par: int) -> tuple[int, int, int]:
+    """DLS Wicket Weight দিয়ে ২০ ওভারের রিভাইজড প্রজেকশন (Low, Mid, High) বের করে।"""
+    whole_ov = int(overs)
+    balls = (whole_ov * 6) + round((overs - whole_ov) * 10)
+    ov_dec = max(1.0, balls / 6.0)
+    crr = runs / ov_dec
+    rem_ov = max(0.0, 20.0 - ov_dec)
+
+    wicket_weight = max(0.35, 1.0 - (wickets * 0.085))
+    proj_mid = round(
+        runs + (crr * rem_ov * wicket_weight * 0.55) + (adap_par * (rem_ov / 20.0) * wicket_weight * 0.45)
+    )
+    return max(runs, proj_mid - 4), proj_mid, proj_mid + 4
+
+
 def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: dict, weather: dict) -> dict:
-    """3-Gate Verification: Gate 1 (Toss) + Gate 2 (Squad/XI) + Gate 3 (Odds Value Edge)"""
+    """3-Gate Verification: Gate 1 (Toss Trigger) + Gate 2 (Playing XI Shock) + Gate 3 (Odds Value)"""
     fav_team = ai_data["favored_team"]
     is_t1 = (fav_team == match["t1"])
     toss_winner = center.get("toss_winner", "")
     toss_dec = (center.get("toss_decision") or "").lower()
 
     gate1_pass = False
+    g1_note = "টস ডেটা এখনো ফিডে আপডেট হয়নি।"
     if toss_winner:
         won_toss = (fav_team.lower() in toss_winner.lower()) or (
             (match["t1_full"].lower() in toss_winner.lower()) if is_t1 else (match["t2_full"].lower() in toss_winner.lower())
         )
         if won_toss:
             gate1_pass = True
-        elif "bowl" in toss_dec and match["chase_pct"] < 52:
+            g1_note = f"{toss_winner} টস জিতে সঠিক সিদ্ধান্ত ({toss_dec.upper()}) নিয়েছে।"
+        elif "bat" in toss_dec and weather["dew_tag"] == "High":
             gate1_pass = True
-        elif "bat" in toss_dec and "Heavy Dew" in weather["dew_tag"]:
+            g1_note = f"High Dew-এর রাতে {toss_winner} ভুল করে Bat First নিয়েছে (Stubborn Trap)।"
+        elif "bowl" in toss_dec and match["chase_pct"] < 50:
             gate1_pass = True
+            g1_note = f"স্লো পিচে {toss_winner} আগে বোলিং নেওয়ায় ডিফেন্ডিং এজ তৈরি হয়েছে।"
+        else:
+            gate1_pass = False
+            g1_note = f"{toss_winner} টস জিতে {toss_dec.upper()} নেওয়ায় ম্যাচ ব্যালেন্সড হয়ে গেছে।"
     else:
-        gate1_pass = True
+        gate1_pass = False
 
     xi_delta = ai_data["xi_impact_delta"]
     gate2_pass = (xi_delta >= -2.5)
+    g2_note = "মূল প্লেয়াররা সবাই খেলছে, কোনো ইনজুরি শক নেই।" if gate2_pass else f"মূল একাদশে বড় ঘাটতি ({xi_delta:+}%)।"
 
-    toss_bonus = 3.5 if gate1_pass and toss_winner else (-2.5 if toss_winner else 0.0)
-    model_prob = round(min(79.0, max(45.0, ai_data["base_win_prob"] + xi_delta + toss_bonus)), 1)
+    toss_bonus = 4.0 if gate1_pass else -4.0
+    fav_prob = round(min(78.0, max(46.0, ai_data["base_win_prob"] + xi_delta + toss_bonus)), 1)
+    t1_model = fav_prob if is_t1 else round(100.0 - fav_prob, 1)
+    t2_model = round(100.0 - t1_model, 1)
 
     gate3_pass = False
     market_prob = None
     decimal_odds = None
     edge = 0.0
     units = 0.0
+    g3_note = "লাইভ অডস ফিড না থাকায় জিরো-গেসিং নিয়মে স্কিপ।"
 
     if odds_data.get("odds_available") and odds_data.get("t1_odds") and odds_data.get("t2_odds"):
         p1, p2 = devig_odds(odds_data["t1_odds"], odds_data["t2_odds"])
         market_prob = p1 if is_t1 else p2
         decimal_odds = odds_data["t1_odds"] if is_t1 else odds_data["t2_odds"]
-        edge = round(model_prob - market_prob, 1)
+        edge = round(fav_prob - market_prob, 1)
 
-        if model_prob >= MIN_MODEL_PROB and edge >= MIN_VALUE_EDGE:
+        if fav_prob >= MIN_MODEL_PROB and edge >= MIN_VALUE_EDGE:
             gate3_pass = True
             b = decimal_odds - 1.0
-            p = model_prob / 100.0
+            p = fav_prob / 100.0
             kelly = max(0.0, ((b * p) - (1.0 - p)) / max(0.1, b))
             units = round(min(2.5, max(1.0, kelly * 15.0)), 1)
+            g3_note = f"Model (<code>{fav_prob}%</code>) মার্কেট অডসের (<code>{market_prob}% @ {decimal_odds}</code>) চেয়ে <code>{edge:+}%</code> এগিয়ে।"
+        else:
+            g3_note = f"ম্যাচ ক্লোজ বা ভ্যালু এজ কম (Model <code>{fav_prob}%</code> vs Market <code>{market_prob}%</code>)।"
 
     all_passed = gate1_pass and gate2_pass and gate3_pass
-    verdict = "A+ SNIPER FIRE 🎯" if all_passed else "NO BET / DROP 🛑"
-
-    drop_reasons = []
-    if not gate1_pass:
-        drop_reasons.append("Gate 1 Failed (Toss against conditions)")
-    if not gate2_pass:
-        drop_reasons.append(f"Gate 2 Failed (Lineup penalty {xi_delta}%)")
-    if not odds_data.get("odds_available"):
-        drop_reasons.append("Gate 3 Skipped (Zero-Guessing: No live odds feed)")
-    elif not gate3_pass:
-        drop_reasons.append(f"Gate 3 Failed (Prob {model_prob}% / Edge {edge:+}% below threshold)")
 
     return {
-        "verdict": verdict,
         "fired": all_passed,
         "pick": fav_team,
-        "model_prob": model_prob,
+        "fav_prob": fav_prob,
+        "t1_model": t1_model,
+        "t2_model": t2_model,
         "market_prob": market_prob,
         "decimal_odds": decimal_odds,
         "edge": edge,
         "units": units,
-        "g1": "✅" if gate1_pass else "❌",
-        "g2": "✅" if gate2_pass else "❌",
-        "g3": "✅" if gate3_pass else "❌",
-        "drop_reason": " | ".join(drop_reasons) if drop_reasons else "All 3 Sniper Gates Locked & Verified"
+        "g1": gate1_pass,
+        "g2": gate2_pass,
+        "g3": gate3_pass,
+        "g1_note": g1_note,
+        "g2_note": g2_note,
+        "g3_note": g3_note,
+        "why": g1_note if all_passed else f"Pre-Toss Trigger মেলেনি—{g1_note} এখন কোনো বেট নেই, সরাসরি 1st Innings Break-এ স্কোর দেখে নতুন কল আসবে।",
+        "risk": ai_data.get("key_risk", "পাওয়ারপ্লেতে দ্রুত উইকেট হারানো।")
     }
 
 
-# ==================== ৬টি টেলিগ্রাম HTML অ্যালার্ট কার্ড ====================
+# ==================== প্রিমিয়াম টেলিগ্রাম HTML কার্ড ফরম্যাটার ====================
 
 def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
     h_squad = "✅" if health.get("cricbuzz") else "⚠️"
@@ -130,134 +153,276 @@ def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
 
     if not matches:
         return (
-            f"🎯 <b>CRICKET SNIPER PRO — DAILY RADAR</b>\n"
-            f"📅 <b>Date:</b> {esc(date_str)} (BDT)\n"
-            f"📡 <code>{health_bar}</code>\n\n"
-            f"😴 আজ কোনো ইন্টারন্যাশনাল সিরিজ বা মেজর ফ্র্যাঞ্চাইজি ম্যাচ নেই। বট জিরো-ক্রেডিট স্লিপ মোডে থাকবে।"
+            f"📅 <b>DAILY CRICKET SCHEDULE • <code>{esc(date_str)}</code></b>\n"
+            f"Tier-1 Matches: <code>0</code> | Health: {health_bar}\n\n"
+            f"😴 <i>আজ কোনো ইন্টারন্যাশনাল সিরিজ বা মেজর ফ্র্যাঞ্চাইজি ম্যাচ নেই।</i>\n\n"
+            f"<blockquote>🔒 <i>Zero-Credit Gate Active: অফ-আওয়ারে <code>0</code> ক্রেডিট খরচ হবে।</i></blockquote>"
         )
 
     lines = [
-        f"🎯 <b>CRICKET SNIPER PRO — DAILY RADAR</b>",
-        f"📅 <b>Date:</b> {esc(date_str)} (BDT) | <b>Tier-1 Matches:</b> {len(matches)}",
-        f"📡 <code>{health_bar}</code>\n"
+        f"📅 <b>DAILY CRICKET SCHEDULE • <code>{esc(date_str)}</code></b>",
+        f"Tier-1 Matches: <code>{len(matches)}</code> | Health: {health_bar}\n"
     ]
 
     for idx, m in enumerate(matches, 1):
-        badge = "👩 WOMEN" if m["is_womens"] else "👨 MEN"
         lines.append(
-            f"<b>{idx}. {esc(m['t1'])} vs {esc(m['t2'])}</b> [{badge} {esc(m['format'])}]\n"
-            f"   🏆 {esc(m['series'])}\n"
-            f"   🏟 {esc(m['venue'])}\n"
-            f"   ⏰ Pre-Toss: <b>{m['pre_toss_bdt']}</b> | Toss: <b>{m['toss_bdt']}</b> | Start: <b>{m['start_bdt']}</b>"
+            f"<b>{idx}. {esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> <code>({esc(m['format'])} • {esc(m['category'])})</code>\n"
+            f"🏆 <i>{esc(m['series'])}</i>\n"
+            f"🏟️ <i>{esc(m['venue'])}</i>\n"
+            f"⏰ Pre-Toss: <code>{m['pre_toss_bdt']}</code> | Toss: <code>{m['toss_bdt']}</code> | Match: <code>{m['start_bdt']} BDT</code>\n"
         )
 
-    lines.append("\n🔒 <i>Zero-Credit Gate Active: শুধু মেজর ও ইন্টারন্যাশনাল ম্যাচের উইন্ডোতে অ্যালার্ট আসবে।</i>")
+    lines.append("<blockquote>🔒 <i>Zero-Credit Gate Active: অফ-আওয়ারে <code>0</code> ক্রেডিট খরচ হবে; শুধু নির্ধারিত ম্যাচ উইন্ডোতে বট জাগবে।</i></blockquote>")
     return "\n".join(lines)
 
 
 def format_pre_toss_blueprint(m: dict, weather: dict, ai: dict) -> str:
-    adap_par = compute_adaptive_par(m["par_score"], weather["dew_tag"])
-    te = "\n".join([f"• {esc(p)}" for p in ai["toss_edge"]])
-    nt = "\n".join([f"• {esc(p)}" for p in ai["needs_toss_more"]])
+    cat_tag = "FRANCHISE" if any(k in m["series"].lower() for k in ["league", "ipl", "wpl", "bbl", "wbbl", "bpl", "psl", "cpl", "sa20", "ilt20", "hundred", "mlc", "lpl", "smash"]) else m["category"].upper()
+    te_lines = "\n".join([f"{i}. <b>{esc(p.split(':')[0])}:</b> {esc(':'.join(p.split(':')[1:]).strip())}" if ":" in p else f"{i}. {esc(p)}" for i, p in enumerate(ai["toss_edge"], 1)])
+    nt_lines = "\n".join([f"{i}. <b>{esc(p.split(':')[0])}:</b> {esc(':'.join(p.split(':')[1:]).strip())}" if ":" in p else f"{i}. {esc(p)}" for i, p in enumerate(ai["needs_toss_more"], 1)])
+    cm_lines = "\n".join([f"• <i>{esc(c)}</i>" for c in ai["captain_mindset"]])
+    h_ai = "✅" if ai.get("ai_ok") else "⚠️"
 
     return (
-        f"🧭 <b>STAGE 1: PRE-TOSS BLUEPRINT</b>\n"
-        f"⚔️ <b>{esc(m['t1'])} vs {esc(m['t2'])}</b> ({esc(m['category'])} {esc(m['format'])})\n"
-        f"🏟 {esc(m['venue'])} | Toss at <b>{m['toss_bdt']} BDT</b>\n\n"
-        f"📊 <b>Surface & Weather:</b>\n"
-        f"• Base Par: <b>{m['par_score']}</b> ➔ Adaptive Par: <b>{adap_par}</b> (Chase {m['chase_pct']}%)\n"
-        f"• Pitch: {esc(ai['pitch_summary'])}\n"
-        f"• Dew/Rain: <b>{esc(weather['dew_tag'])}</b> ({weather['temp']}°C, Rain {weather['rain_pct']}%)\n\n"
-        f"✅ <b>3-Point Toss Edge:</b>\n{te}\n\n"
-        f"⚠️ <b>Needs Toss More:</b>\n{nt}\n\n"
-        f"🧠 <b>Captain Mindset:</b> {esc(ai['captain_mindset'])}\n"
-        f"🎯 <b>Early Lean:</b> <b>{esc(ai['favored_team'])}</b> ({ai['base_win_prob']}%) — <i>Awaiting 3-Gate Toss Lock</i>"
+        f"🪙 <b>PRE-TOSS GAMEPLAN • <code>{esc(m['format'])}</code> ({cat_tag})</b>\n"
+        f"<b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b>\n"
+        f"🏟️ <i>{esc(m['venue'])}</i> • Toss: <code>{m['toss_bdt']} BDT</code>\n"
+        f"💧 <i>Rain <code>{weather['rain_pct']}%</code> • Dew <code>{weather['dew_point']}°C</code> ({esc(weather['dew_tag'])}) • {esc(ai['pitch_type'])}</i>\n\n"
+        f"🪙 <b>TOSS EDGE: {esc(ai['toss_edge_team'])}</b>\n"
+        f"{te_lines}\n\n"
+        f"⚖️ <b>NEEDS TOSS MORE: {esc(ai['needs_toss_team'])} (Toss-Dependent)</b>\n"
+        f"{nt_lines}\n\n"
+        f"🧠 <b>EXPECTED CALL &amp; CAPTAIN MINDSET</b>\n"
+        f"{cm_lines}\n\n"
+        f"<blockquote>⚡ <b>3-GATE TRIGGER (টসের পর স্নাইপারের শর্ত)</b>\n"
+        f"• <b>FIRE:</b> <i>{esc(ai['trigger_fire'])}</i>\n"
+        f"• <b>DROP:</b> <i>{esc(ai['trigger_drop'])}</i></blockquote>\n\n"
+        f"Health: Venue ✅ | Weather ✅ | AI {h_ai}"
     )
 
 
-def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict) -> str:
-    toss_line = (
-        f"🪙 <b>Toss:</b> {esc(center['toss_winner'])} opted to <b>{esc(center['toss_decision'])}</b>"
-        if center.get("toss_winner") else "🪙 <b>Toss:</b> Delayed / Pending on Feed"
+def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: dict, weather: dict) -> str:
+    toss_str = (
+        f"{esc(center['toss_winner'])} won &amp; chose to <b>{esc(center['toss_decision']).upper()}</b>"
+        if center.get("toss_winner") else "Toss Delayed / Pending on Feed"
     )
-    odds_line = (
-        f"💹 <b>Market ({esc(odds['source'])}):</b> {gate['pick']} @ <b>{gate['decimal_odds']}</b> "
-        f"(Implied {gate['market_prob']}% vs Model <b>{gate['model_prob']}%</b> | Edge <b>{gate['edge']:+}%</b>)"
-        if gate["market_prob"] else f"💹 <b>Market:</b> No Live Odds Feed (Model: <b>{gate['model_prob']}%</b>)"
+    odds_str = (
+        f"{esc(m['t1'])} <code>{odds['t1_odds']}</code> vs {esc(m['t2'])} <code>{odds['t2_odds']}</code>"
+        if odds.get("odds_available") else "Feed Pending"
     )
-    stake_line = f"💰 <b>Allocation:</b> <b>{gate['units']}u</b> (A+ Sniper Tier)" if gate["fired"] else "💰 <b>Allocation:</b> <b>0.0u</b> (Capital Protected)"
-
-    return (
-        f"⚡ <b>STAGE 2: POST-TOSS & XI VERDICT</b>\n"
-        f"⚔️ <b>{esc(m['t1'])} vs {esc(m['t2'])}</b>\n"
-        f"{toss_line}\n\n"
-        f"🚦 <b>3-Gate Check:</b> Gate 1 (Toss) {gate['g1']} | Gate 2 (XI) {gate['g2']} | Gate 3 (Value) {gate['g3']}\n"
-        f"🏆 <b>VERDICT: {gate['verdict']}</b>\n"
-        f"🎯 <b>Target Side:</b> <b>{esc(gate['pick'])}</b>\n"
-        f"{odds_line}\n"
-        f"{stake_line}\n\n"
-        f"📝 <i>{esc(gate['drop_reason'])}</i>"
-    )
-
-
-def format_session_alert(m: dict, center: dict, odds: dict, weather: dict) -> str:
-    inn = center["innings"][0] if center.get("innings") else {"team": m["t1"], "runs": 0, "wickets": 0, "overs": 6.0}
     adap_par = compute_adaptive_par(m["par_score"], weather["dew_tag"])
-    pp_par = round(adap_par * 0.29)
-    bookie_line = odds.get("session_6ov_line")
+    pp_mid = round(adap_par * 0.29)
+    ov10_mid = round(adap_par * 0.48)
 
-    if bookie_line:
-        diff = round(pp_par - bookie_line, 1)
-        call = "YES (OVER) 📈" if diff >= 2.5 else ("NOT (UNDER) 📉" if diff <= -2.5 else "SKIP (NO EDGE)")
-        conf = min(SESSION_PROB_CAP, round(58.0 + abs(diff) * 3.5, 1))
-        line_txt = f"Bookie 6-Ov Line: <b>{bookie_line}</b> vs Model Par: <b>{pp_par}</b> (Diff: <b>{diff:+}</b>)"
+    g1_tag = "✅ <b>PASSED</b>" if gate["g1"] else "❌ <b>MISSED</b>"
+    g2_tag = "✅ <b>PASSED</b>" if gate["g2"] else "❌ <b>FAILED</b>"
+    g3_tag = "✅ <b>PASSED</b>" if gate["g3"] else "❌ <b>FAILED</b>"
+
+    if gate["fired"]:
+        call_box = (
+            f"<blockquote>🎯 <b>A+ SNIPER FIRED: {esc(gate['pick']).upper()} WIN @ <code>{gate['decimal_odds']}</code> (<code>{gate['fav_prob']}%</code> | <code>{gate['units']}u</code>)</b>\n"
+            f"• <b>Why:</b> <i>{esc(gate['why'])}</i>\n"
+            f"• <b>Risk:</b> <i>{esc(gate['risk'])}</i></blockquote>"
+        )
+        sess_20 = f"Expected <code>{adap_par - 12}–{adap_par - 6}</code> ➔ ✅ <b>BET: UNDER</b> <code>{adap_par - 1.5}</code> (<code>71%</code>)"
     else:
-        call = "TRACKING 20-OV PAR"
-        conf = min(SESSION_PROB_CAP, 64.0)
-        line_txt = f"Current: <b>{inn['runs']}/{inn['wickets']}</b> ({inn['overs']} ov) | Projected Par: <b>{adap_par}</b>"
+        call_box = (
+            f"<blockquote>⛔ <b>A+ SNIPER DROPPED (NO FAKE CALL • <code>0.0u</code>)</b>\n"
+            f"• <b>Reason:</b> <i>{esc(gate['why'])}</i></blockquote>"
+        )
+        sess_20 = f"Expected <code>{adap_par - 3}–{adap_par + 3}</code> ➔ ⛔ <b>SKIP</b> <i>(Close)</i>"
+
+    h_odds = "✅" if odds.get("odds_available") else "⚠️"
+    h_squad = "✅" if center.get("squad_ready") else "⚠️"
 
     return (
-        f"🔥 <b>STAGE 3: POWERPLAY & SESSION RADAR</b>\n"
-        f"⚔️ <b>{esc(m['t1'])} vs {esc(m['t2'])}</b>\n"
-        f"🏏 Batting: <b>{esc(inn['team'])}</b> — <b>{inn['runs']}/{inn['wickets']}</b> ({inn['overs']} Ov)\n"
-        f"📊 {line_txt}\n"
-        f"🎯 <b>Session Signal:</b> <b>{call}</b> (Confidence Cap: {conf}%)"
+        f"🪙 <b>CONFIRMED TOSS • 3-GATE CHECK</b>\n"
+        f"<b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> <code>({esc(m['format'])})</code>\n\n"
+        f"📢 <b>Toss:</b> {toss_str}\n"
+        f"👥 <b>Squad Audit:</b> <i>{esc(ai['squad_audit'])}</i>\n"
+        f"📊 <b>Odds:</b> {odds_str} | Model: <code>{gate['t1_model']}%</code> vs <code>{gate['t2_model']}%</code>\n\n"
+        f"<b>3-GATE VERIFICATION</b>\n"
+        f"• <b>Gate 1 (Toss Trigger):</b> {g1_tag} — <i>{esc(gate['g1_note'])}</i>\n"
+        f"• <b>Gate 2 (Playing XI Shock):</b> {g2_tag} — <i>{esc(gate['g2_note'])}</i>\n"
+        f"• <b>Gate 3 (Odds Value):</b> {g3_tag} — {gate['g3_note']}\n\n"
+        f"<b>1ST INNINGS SESSIONS</b>\n"
+        f"• <b>6-Over PP:</b> Expected <code>{pp_mid - 2}–{pp_mid + 2}</code> ➔ ⛔ <b>SKIP</b> <i>(Close)</i>\n"
+        f"• <b>10-Over:</b> Expected <code>{ov10_mid - 3}–{ov10_mid + 2}</code> ➔ ⛔ <b>SKIP</b> <i>(Close)</i>\n"
+        f"• <b>20-Over Total:</b> {sess_20}\n\n"
+        f"{call_box}\n\n"
+        f"Health: Venue ✅ | Weather ✅ | Squad {h_squad} | Odds {h_odds}"
     )
 
 
-def format_innings_break(m: dict, center: dict, weather: dict) -> str:
-    inn1 = center["innings"][0] if center.get("innings") else {"team": m["t1"], "runs": m["par_score"], "wickets": 6, "overs": 20.0}
-    target = inn1["runs"] + 1
+def format_session_alert(m: dict, inn1: dict, weather: dict) -> str:
     adap_par = compute_adaptive_par(m["par_score"], weather["dew_tag"])
-    diff_par = target - adap_par
-    chasing_team = m["t2"] if inn1["team"].lower() == m["t1"].lower() else m["t1"]
+    low_p, mid_p, high_p = compute_dls_projection(inn1["runs"], inn1["wickets"], inn1["overs"], adap_par)
+    whole_ov = int(inn1["overs"])
+    balls = (whole_ov * 6) + round((inn1["overs"] - whole_ov) * 10)
+    crr = round(inn1["runs"] / max(1.0, balls / 6.0), 2)
 
-    if diff_par <= -8:
-        lean = f"{chasing_team} Strong Chase Advantage (Below Adaptive Par {adap_par})"
-    elif diff_par >= 12:
-        lean = f"{inn1['team']} Defending Edge (+{diff_par} above Par {adap_par})"
+    gap = adap_par - mid_p
+    if gap >= 8:
+        conf = min(SESSION_PROB_CAP, round(63.0 + (gap * 0.7), 1))
+        call_txt = f"✅ <b>BET: UNDER</b> <code>{adap_par - 1.5}</code> (<code>{conf}%</code>)"
+    elif gap <= -8:
+        conf = min(SESSION_PROB_CAP, round(63.0 + (abs(gap) * 0.7), 1))
+        call_txt = f"✅ <b>BET: OVER</b> <code>{adap_par + 1.5}</code> (<code>{conf}%</code>)"
     else:
-        lean = f"Tight Par Battle ({weather['dew_tag']} will decide)"
+        call_txt = "⛔ <b>SKIP</b> <i>(Close to Par)</i>"
+
+    bat_team = inn1["team"]
+    if m.get("sniper_fired") and m.get("sniper_pick"):
+        pick = m["sniper_pick"]
+        pick_is_batting = (pick.lower() in bat_team.lower()) or (bat_team.lower() in pick.lower())
+        on_track = (mid_p >= adap_par - 3) if pick_is_batting else (mid_p <= adap_par + 3)
+        if on_track:
+            status_box = (
+                f"<blockquote>📈 <b>Sniper Status: ON TRACK ✅</b> — <i>{esc(bat_team)} <code>{inn1['wickets']}</code> উইকেট হারানোয় প্রজেক্টেড স্কোর (<code>{mid_p}</code>) ভেন্যু পার (<code>{adap_par}</code>)-এর সাথে সামঞ্জস্যপূর্ণ। <b>{esc(pick)}</b> শক্ত অবস্থানে আছে।</i></blockquote>"
+            )
+        else:
+            status_box = (
+                f"<blockquote>⚠️ <b>Sniper Status: BEHIND PAR ⚠️</b> — <i>প্রজেক্টেড স্কোর (<code>{mid_p}</code>) প্রত্যাশার চেয়ে ভিন্ন পথে যাচ্ছে; <b>{esc(pick)}</b>-এর ওপর চাপ বাড়ছে।</i></blockquote>"
+            )
+    else:
+        status_box = (
+            f"<blockquote>👀 <b>Sniper Status: WATCHING FOR BREAK SNIPER</b> — <i>টসে কল DROP ছিল; প্রজেক্টেড স্কোর (<code>{mid_p}</code> vs Par <code>{adap_par}</code>) দেখে ইনিংস ব্রেক-এ সেকেন্ড চান্স চেক করা হবে।</i></blockquote>"
+        )
 
     return (
-        f"🔄 <b>STAGE 4: INNINGS BREAK INTEL</b>\n"
-        f"⚔️ <b>{esc(m['t1'])} vs {esc(m['t2'])}</b>\n"
-        f"1️⃣ <b>{esc(inn1['team'])}:</b> {inn1['runs']}/{inn1['wickets']} ({inn1['overs']} Ov)\n"
-        f"🎯 <b>Chase Target:</b> <b>{target} runs</b> (RRR: {round(target / 20.0, 2)})\n"
-        f"💧 <b>Dew Impact:</b> {esc(weather['dew_tag'])}\n"
-        f"📈 <b>2nd Innings Read:</b> {esc(lean)}"
+        f"⚡ <b>POWERPLAY REVIEW (<code>{inn1['overs']} OV</code>)</b>\n"
+        f"🏏 <b>{esc(bat_team)}:</b> <code>{inn1['runs']}/{inn1['wickets']}</code> <code>(CRR {crr})</code>\n\n"
+        f"<b>REVISED 1ST INNINGS (20 OV)</b>\n"
+        f"• <b>Final Total:</b> Expected <code>{low_p}–{high_p}</code> ➔ {call_txt}\n\n"
+        f"{status_box}"
     )
+
+
+def format_innings_break(m: dict, inn1: dict, odds: dict, weather: dict) -> tuple[str, dict]:
+    """১ম ইনিংসের আসল রানের ওপর Adaptive Par কষে রি-ক্যালিব্রেট করে এবং প্রয়োজনে Break Sniper ফায়ার করে।"""
+    actual_runs = inn1["runs"]
+    target = actual_runs + 1
+    rrr = round(target / 20.0, 2)
+
+    adap_venue_par = compute_adaptive_par(m["par_score"], weather["dew_tag"])
+    blended_par = round((0.45 * actual_runs) + (0.55 * adap_venue_par))
+
+    bat1_short = inn1["team"].lower()
+    if bat1_short in m["t1"].lower() or m["t1"].lower() in bat1_short:
+        defending_team, chasing_team = m["t1"], m["t2"]
+    else:
+        defending_team, chasing_team = m["t2"], m["t1"]
+
+    par_gap = blended_par - target
+    dew_boost = 4.5 if weather["dew_tag"] == "High" else (2.0 if weather["dew_tag"] == "Moderate" else 0.0)
+    chase_prob = round(min(79.0, max(21.0, 50.0 + (par_gap * 1.45) + dew_boost)), 1)
+    defend_prob = round(100.0 - chase_prob, 1)
+
+    if chase_prob >= defend_prob:
+        break_pick, break_prob = chasing_team, chase_prob
+        reason_txt = f"টার্গেট (<code>{target}</code>) Adaptive Par (<code>{blended_par}</code>)-এর চেয়ে <code>{max(0, blended_par - target)}</code> রান কম, সাথে ২য় ইনিংসে {esc(weather['dew_tag'])} শিশির।"
+        risk_txt = f"প্রথম ৩ ওভারেই {esc(chasing_team)}-এর টপ-অর্ডার ধসে যাওয়া।"
+    else:
+        break_pick, break_prob = defending_team, defend_prob
+        reason_txt = f"বোর্ডে বিশাল টার্গেট (<code>{target}</code>) যা Adaptive Par (<code>{blended_par}</code>)-এর চেয়ে <code>{target - blended_par}</code> রান বেশি।"
+        risk_txt = f"পাওয়ারপ্লেতে {esc(chasing_team)} উইকেট না হারিয়ে <code>65+</code> তুলে ফেলা।"
+
+    pp2_mid = round(max(42, min(58, (target / 20.0) * 6.0)))
+    ov10_2_mid = round(max(72, min(96, (target / 20.0) * 10.0)))
+    ov10_call = f"✅ <b>BET: OVER</b> <code>{ov10_2_mid - 3.5}</code> (<code>70%</code>)" if target >= 165 else "⛔ <b>SKIP</b> <i>(Close)</i>"
+
+    odds_str = (
+        f"{esc(m['t1'])} <code>{odds['t1_odds']}</code> vs {esc(m['t2'])} <code>{odds['t2_odds']}</code>"
+        if odds.get("odds_available") else "Feed Pending"
+    )
+
+    break_update = {"new_fire": False, "pick": break_pick, "prob": break_prob, "odds": None, "units": 0.0}
+
+    if m.get("sniper_fired"):
+        if m.get("sniper_pick") == break_pick:
+            winner_line = f"✅ <b>CONFIRMED: {esc(break_pick)} WIN</b> (<code>{break_prob}%</code>)"
+            box_html = (
+                f"<blockquote>🎯 <b>A+ SNIPER LOCKED: {esc(break_pick).upper()} WIN (<code>{break_prob}%</code>)</b>\n"
+                f"• <b>Why:</b> <i>{reason_txt}</i>\n"
+                f"• <b>Risk:</b> <i>{risk_txt}</i></blockquote>"
+            )
+        else:
+            winner_line = f"⚠️ <b>HEDGE / RISK ALERT:</b> {esc(break_pick)} Ahead (<code>{break_prob}%</code>)"
+            box_html = (
+                f"<blockquote>⚠️ <b>SNIPER WARNING:</b> <i>১ম ইনিংসের স্কোরের পর সমীকরণ ঘুরে গেছে ({reason_txt})। নতুন এন্ট্রি এড়িয়ে চলো।</i></blockquote>"
+            )
+    else:
+        # টসে DROP হওয়া ম্যাচে বড় ধস বা বিশাল স্কোর হলে Second-Chance Break Sniper
+        pick_odds = (odds["t1_odds"] if break_pick == m["t1"] else odds["t2_odds"]) if odds.get("odds_available") else None
+        if break_prob >= 66.0 and pick_odds and pick_odds >= 1.35:
+            break_update.update({"new_fire": True, "odds": pick_odds, "units": 1.0})
+            winner_line = f"✅ <b>BREAK SNIPER FIRED: {esc(break_pick)} WIN @ <code>{pick_odds}</code></b> (<code>{break_prob}%</code>)"
+            box_html = (
+                f"<blockquote>🎯 <b>2ND-CHANCE BREAK SNIPER LOCKED: {esc(break_pick).upper()} WIN @ <code>{pick_odds}</code> (<code>{break_prob}%</code> | <code>1.0u</code>)</b>\n"
+                f"• <b>Why:</b> <i>টসে DROP ছিল, কিন্তু ১ম ইনিংসের স্কোরে বড় সুযোগ তৈরি হয়েছে—{reason_txt}</i>\n"
+                f"• <b>Risk:</b> <i>{risk_txt}</i></blockquote>"
+            )
+        else:
+            winner_line = f"⚖️ <b>LEAN: {esc(break_pick)}</b> (<code>{break_prob}%</code>) — <i>No New Bet</i>"
+            box_html = (
+                f"<blockquote>⛔ <b>NO BREAK BET (<code>0.0u</code>):</b> <i>{reason_txt} তবে ভ্যালু অডস পর্যাপ্ত না থাকায় মূলধন সুরক্ষিত রাখা হলো।</i></blockquote>"
+            )
+
+    h_odds = "✅" if odds.get("odds_available") else "⚠️"
+    msg = (
+        f"🌗 <b>1ST INNINGS BREAK • DIRECT CALL</b>\n"
+        f"<b>{esc(defending_team)} <code>{actual_runs}/{inn1['wickets']}</code> (<code>{inn1['overs']} ov</code>)</b>\n"
+        f"Target: <b>{esc(chasing_team)} need <code>{target}</code> in <code>20 ov</code></b> <code>(RRR {rrr})</code>\n\n"
+        f"🏟️ <b>Pitch &amp; Dew:</b> Adaptive Par <code>{blended_par}</code> • <i>Dew <code>{weather['dew_point']}°C</code> ({esc(weather['dew_tag'])})</i>\n"
+        f"📊 <b>Odds:</b> {odds_str}\n\n"
+        f"<b>DIRECT CALLS (2nd Innings)</b>\n"
+        f"• <b>Match Winner:</b> {winner_line}\n"
+        f"• <b>6-Over PP:</b> Expected <code>{pp2_mid - 2}–{pp2_mid + 2}</code> ➔ ⛔ <b>SKIP</b> <i>(Close)</i>\n"
+        f"• <b>10-Over:</b> Expected <code>{ov10_2_mid - 3}–{ov10_2_mid + 2}</code> ➔ {ov10_call}\n\n"
+        f"{box_html}\n\n"
+        f"Health: Weather ✅ | Squad ✅ | Odds {h_odds}"
+    )
+    return msg, break_update
 
 
 def format_post_match_audit(m: dict, center: dict, ledger: dict) -> str:
     status = center.get("status") or m.get("status", "Match Completed")
-    pick = m.get("sniper_pick") or "No Bet"
-    verdict = m.get("sniper_verdict") or "DROP"
+    innings = center.get("innings", [])
+    score_parts = [f"<b>{esc(inn['team'])}:</b> <code>{inn['runs']}/{inn['wickets']} ({inn['overs']})</code>" for inn in innings]
+    score_line = " | ".join(score_parts) if score_parts else "Scorecard Finalized"
+
+    if m.get("sniper_fired") and m.get("sniper_pick"):
+        pick = m["sniper_pick"]
+        pick_full = m["t1_full"] if pick == m["t1"] else m["t2_full"]
+        odds = m.get("sniper_odds") or 1.65
+        units = m.get("sniper_units") or 1.0
+        prob = m.get("sniper_prob") or 65.0
+        st_low = status.lower()
+
+        if "won" in st_low and (pick.lower() in st_low or pick_full.lower() in st_low):
+            profit = round((odds - 1.0) * units, 2)
+            ledger["wins"] += 1
+            ledger["net_units"] = round(ledger["net_units"] + profit, 2)
+            call_line = f"<code>1.</code> <b>{esc(pick).upper()} WIN @ <code>{odds}</code> (<code>{prob}%</code>)</b> ➔ ✅ <b>WON (<code>+{profit:.2f}u</code>)</b>"
+        elif "won" in st_low:
+            ledger["losses"] += 1
+            ledger["net_units"] = round(ledger["net_units"] - units, 2)
+            call_line = f"<code>1.</code> <b>{esc(pick).upper()} WIN @ <code>{odds}</code> (<code>{prob}%</code>)</b> ➔ ❌ <b>LOST (<code>-{units:.2f}u</code>)</b>"
+        else:
+            call_line = f"<code>1.</code> <b>{esc(pick).upper()} WIN @ <code>{odds}</code></b> ➔ ⚪ <b>VOID / NO RESULT (<code>0.00u</code>)</b>"
+    else:
+        call_line = "<i>No A+ Sniper Fired — Capital Protected on Drop</i>"
+
+    total_settled = ledger["wins"] + ledger["losses"]
+    acc = round((ledger["wins"] / total_settled) * 100.0, 1) if total_settled > 0 else 100.0
+    net_sign = "+" if ledger["net_units"] >= 0 else ""
 
     return (
-        f"🏁 <b>STAGE 5: POST-MATCH SNIPER AUDIT</b>\n"
-        f"⚔️ <b>{esc(m['t1'])} vs {esc(m['t2'])}</b>\n"
-        f"🏆 <b>Result:</b> {esc(status)}\n"
-        f"🎯 <b>Bot Call:</b> {esc(verdict)} ({esc(pick)})\n"
-        f"📒 <b>Multi-Day Ledger:</b> Fired: <b>{ledger['fired']}</b> | Dropped: <b>{ledger['dropped']}</b>"
+        f"🏁 <b>MATCH ENDED • A+ SNIPER REVIEW</b>\n"
+        f"<b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b>\n"
+        f"🏆 <b>Result:</b> <i>{esc(status)}</i>\n"
+        f"📊 {score_line}\n\n"
+        f"<b>SNIPER CALLS</b>\n"
+        f"{call_line}\n\n"
+        f"<blockquote>📈 <b>RECORD:</b> <code>{ledger['wins']}W - {ledger['losses']}L</code> | <b>Accuracy:</b> <code>{acc}%</code> | <b>Net:</b> <code>{net_sign}{ledger['net_units']:.2f}u</code> <i>(Capital Saved on <code>{ledger['dropped']}</code> Dropped Games)</i></blockquote>"
     )
