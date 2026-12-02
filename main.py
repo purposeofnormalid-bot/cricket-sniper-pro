@@ -26,6 +26,7 @@ def load_state() -> dict:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, dict) and "matches" in data:
+                    data.setdefault("ledger", {"fired": 0, "wins": 0, "losses": 0, "dropped": 0, "net_units": 0.0})
                     return data
         except Exception:
             pass
@@ -33,7 +34,7 @@ def load_state() -> dict:
         "daily_synced_date": "",
         "matches": [],
         "history": {},
-        "ledger": {"fired": 0, "dropped": 0}
+        "ledger": {"fired": 0, "wins": 0, "losses": 0, "dropped": 0, "net_units": 0.0}
     }
 
 
@@ -49,12 +50,11 @@ def run():
     state = load_state()
     state_changed = False
 
-    # ==================== ১. ডেইলি শিডিউল সিঙ্ক (১২:০২ AM BDT বা দিনের প্রথম রান) ====================
+    # ==================== ১. ডেইলি শিডিউল সিঙ্ক (১২:০২ AM BDT বা নতুন দিন শুরু হলে) ====================
     if state.get("daily_synced_date") != today_str:
         prev_date = state.get("daily_synced_date")
         if prev_date and state.get("matches"):
             state.setdefault("history", {})[prev_date] = state["matches"]
-            # শেষ ৩০ দিনের হিস্ট্রি সংরক্ষণ করবে যাতে state.json কখনো ছোট হয়ে মুছে না যায়
             keys = sorted(state["history"].keys())
             if len(keys) > 30:
                 for old_k in keys[:-30]:
@@ -66,13 +66,13 @@ def run():
         radar_msg = format_midnight_radar(today_str, todays_matches, health)
         send_telegram(radar_msg)
         save_state(state)
-        print(f"[Daily Sync] Synced {len(todays_matches)} matches for {today_str} BDT.")
+        print(f"[Daily Sync] Synced {len(todays_matches)} Tier-1 matches for {today_str} BDT.")
         return
 
     # ==================== ২. ZERO-CREDIT LOCAL GATE ====================
     matches = state.get("matches", [])
     if not matches:
-        print("[Zero-Credit Sleep] No matches scheduled today.")
+        print("[Zero-Credit Sleep] No Tier-1 matches scheduled today. 0 API calls used.")
         return
 
     active_tasks = []
@@ -83,13 +83,13 @@ def run():
 
         if not m.get("pre_toss_sent") and (pre_toss_ts <= now_ts < toss_ts):
             active_tasks.append((m, "PRE_TOSS"))
-        elif not m.get("post_toss_sent") and (toss_ts <= now_ts <= start_ts + 900):
+        elif not m.get("post_toss_sent") and (toss_ts <= now_ts <= start_ts + 1200):
             active_tasks.append((m, "POST_TOSS"))
-        elif not m.get("session_sent") and (start_ts + 1200 <= now_ts <= start_ts + 3300):
+        elif not m.get("session_sent") and (start_ts + 900 <= now_ts <= start_ts + 4200):
             active_tasks.append((m, "SESSION_PP"))
-        elif not m.get("innings_sent") and (start_ts + 4500 <= now_ts <= start_ts + 6900):
+        elif not m.get("innings_sent") and (start_ts + 3600 <= now_ts <= start_ts + 8400):
             active_tasks.append((m, "INNINGS_BREAK"))
-        elif not m.get("post_match_sent") and (now_ts >= start_ts + 10800):
+        elif not m.get("post_match_sent") and (now_ts >= start_ts + 7200):
             active_tasks.append((m, "POST_MATCH"))
 
     if not active_tasks:
@@ -98,10 +98,10 @@ def run():
 
     # ==================== ৩. স্নাইপার অ্যালার্ট এক্সিকিউশন ====================
     for m, stage in active_tasks:
-        print(f"[Sniper Active] {m['t1']} vs {m['t2']} -> Stage: {stage}")
-        weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
+        print(f"[Sniper Check] {m['t1']} vs {m['t2']} -> Stage: {stage}")
 
         if stage == "PRE_TOSS":
+            weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
             ai_data = analyze_match_with_ai(m, weather, stage="PRE_TOSS")
             msg = format_pre_toss_blueprint(m, weather, ai_data)
             if send_telegram(msg):
@@ -110,15 +110,24 @@ def run():
 
         elif stage == "POST_TOSS":
             center = fetch_match_center(m["match_id"])
+            # টস এখনো আপডেট না হলে এবং ম্যাচ শুরু হতে ৫+ মিনিট বাকি থাকলে পরের সাইকেলে অপেক্ষা করবে
+            if not center.get("toss_winner") and now_ts < (m["start_ts"] - 300):
+                print(f"[Wait Toss] {m['t1']} vs {m['t2']} toss not published yet.")
+                continue
+
+            weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
             ai_data = analyze_match_with_ai(m, weather, center=center, stage="POST_TOSS")
-            odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], m["match_id"])
+            odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True)
             gate = evaluate_three_gates(m, center, ai_data, odds_data, weather)
 
-            msg = format_post_toss_verdict(m, center, gate, odds_data)
+            msg = format_post_toss_verdict(m, center, gate, odds_data, ai_data, weather)
             if send_telegram(msg):
                 m["post_toss_sent"] = True
+                m["sniper_fired"] = gate["fired"]
                 m["sniper_pick"] = gate["pick"]
-                m["sniper_verdict"] = gate["verdict"]
+                m["sniper_odds"] = gate["decimal_odds"]
+                m["sniper_prob"] = gate["fav_prob"]
+                m["sniper_units"] = gate["units"]
                 if gate["fired"]:
                     state["ledger"]["fired"] += 1
                 else:
@@ -127,24 +136,56 @@ def run():
 
         elif stage == "SESSION_PP":
             center = fetch_match_center(m["match_id"])
-            odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], m["match_id"])
-            msg = format_session_alert(m, center, odds_data, weather)
-            if send_telegram(msg):
-                m["session_sent"] = True
-                state_changed = True
+            innings = center.get("innings", [])
+            if not innings:
+                continue
+            inn1 = innings[0]
+            # আসল ওভার ৫.০ থেকে ৯.৫-এর মধ্যে হলেই কেবল পাঠাবে — কখনো ০/০ পাঠাবে না!
+            if 5.0 <= inn1["overs"] <= 9.5 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
+                weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
+                msg = format_session_alert(m, inn1, weather)
+                if send_telegram(msg):
+                    m["session_sent"] = True
+                    state_changed = True
 
         elif stage == "INNINGS_BREAK":
             center = fetch_match_center(m["match_id"])
-            if len(center.get("innings", [])) >= 1:
-                msg = format_innings_break(m, center, weather)
+            innings = center.get("innings", [])
+            if not innings:
+                continue
+            inn1 = innings[0]
+            state_low = (center.get("state") or "").lower()
+            is_break = (
+                "innings break" in state_low
+                or (len(innings) == 2 and innings[1]["overs"] <= 2.5)
+                or (len(innings) == 1 and (inn1["overs"] >= 19.5 or inn1["wickets"] == 10))
+            )
+            if is_break and inn1["runs"] > 0:
+                weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
+                odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True)
+                msg, break_up = format_innings_break(m, inn1, odds_data, weather)
                 if send_telegram(msg):
                     m["innings_sent"] = True
+                    if break_up["new_fire"]:
+                        m["sniper_fired"] = True
+                        m["sniper_pick"] = break_up["pick"]
+                        m["sniper_odds"] = break_up["odds"]
+                        m["sniper_prob"] = break_up["prob"]
+                        m["sniper_units"] = break_up["units"]
+                        state["ledger"]["fired"] += 1
+                        state["ledger"]["dropped"] = max(0, state["ledger"]["dropped"] - 1)
                     state_changed = True
 
         elif stage == "POST_MATCH":
             center = fetch_match_center(m["match_id"])
             state_low = (center.get("state") or "").lower()
-            if "complete" in state_low or "result" in state_low or now_ts >= m["start_ts"] + 16200:
+            status_low = (center.get("status") or "").lower()
+            # শুধুমাত্র অফিশিয়াল রেজাল্ট ঘোষিত হলেই পাঠাবে (অথবা ম্যাচ পরিত্যক্ত/৮ ঘণ্টা পার হলে)
+            is_finished = any(
+                k in state_low or k in status_low
+                for k in ["complete", "won by", "tied", "no result", "abandoned"]
+            )
+            if is_finished or (now_ts >= m["start_ts"] + 28800):
                 msg = format_post_match_audit(m, center, state["ledger"])
                 if send_telegram(msg):
                     m["post_match_sent"] = True
