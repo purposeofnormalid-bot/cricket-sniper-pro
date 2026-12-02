@@ -99,14 +99,14 @@
       "status": "Scheduled",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
+      "post_toss_sent": true,
       "session_sent": false,
       "innings_sent": false,
       "post_match_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "DCP",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 54.0,
       "sniper_units": 0.0
     }
   ],
@@ -115,7 +115,7 @@
     "fired": 0,
     "wins": 0,
     "losses": 0,
-    "dropped": 0,
+    "dropped": 1,
     "net_units": 0.0
   }
 }
