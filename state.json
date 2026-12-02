@@ -98,7 +98,7 @@
       "pre_toss_bdt": "07:40 PM",
       "status": "Scheduled",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "innings_sent": false,
