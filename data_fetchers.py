@@ -53,15 +53,12 @@ def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: 
     """শুধুমাত্র সিনিয়র International / Bilateral Series এবং Major Franchise Leagues অনুমোদন করে।"""
     blob = f"{series} {desc}".lower()
 
-    # ১. ডোমেস্টিক / সফটবল / U19 / A-টিম সরাসরি বাদ
     if any(bk in blob for bk in BLOCKED_KEYWORDS):
         return False
 
-    # ২. মেজর ফ্র্যাঞ্চাইজি লিগ চেক (IPL, WPL, BBL, WBBL, BPL, PSL, CPL, SA20, ILT20, Hundred, MLC, LPL, Super Smash)
     if any(lk in blob for lk in MAJOR_LEAGUE_KEYWORDS):
         return True
 
-    # ৩. সিনিয়র ইন্টারন্যাশনাল ও বাইল্যাটারাল সিরিজ চেক
     m_type = (match_type or "").lower()
     intl_hints = ["tour of", "world cup", "champions trophy", "asia cup", "ashes", "tri-series", "t20i", "odi", "test"]
     if m_type == "international" or source_cat == "international":
@@ -81,9 +78,11 @@ def _rapid_get(host: str, path: str, params: dict = None) -> dict:
         "x-rapidapi-host": host
     }
     try:
+        time.sleep(0.35)  # Rate-limit/API cross এড়াতে সেফ গ্যাপ
         res = requests.get(url, headers=headers, params=params, timeout=15)
         if res.status_code == 200:
             return res.json()
+        print(f"[API Status] {host}{path} -> {res.status_code}")
     except Exception as e:
         print(f"[API Warn] {host}{path}: {e}")
     return {}
@@ -115,7 +114,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
                             info["seriesName"] = s_name
                         raw_matches.append((info, m_type, ""))
 
-    # ২. ডেডিকেটেড Schedule ফিড (যাতে রাতের ডাবল-হেডার ম্যাচ যেমন 8:30 PM ILT20 কখনো বাদ না পড়ে)
+    # ২. ডেডিকেটেড Schedule ফিড (যাতে রাত ৮:০০ / ৮:৩০-এর ডাবল-হেডার ম্যাচ কখনো বাদ না পড়ে)
     for cat in ["international", "league", "women"]:
         s_data = _rapid_get(CRICBUZZ_HOST, f"/schedule/v1/{cat}")
         if s_data:
@@ -149,7 +148,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
         match_date_str = start_bdt.strftime("%Y-%m-%d")
         state_str = (info.get("state") or "").lower()
 
-        # স্ট্রিক্ট BDT ডেট লক: আজকের ম্যাচ অথবা বর্তমানে লাইভ ম্যাচ
+        # স্ট্রিক্ট BDT ডেট লক: আজকের ম্যাচ অথবা বর্তমানে রানিং লাইভ ম্যাচ
         is_today = (match_date_str == today_str)
         is_recent_live = (state_str in ["in progress", "toss", "innings break"] and (now_ts - start_ts) <= 18000)
         if not (is_today or is_recent_live):
@@ -158,7 +157,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
         series = info.get("seriesName", "")
         desc = info.get("matchDesc", "")
 
-        # শুধুমাত্র Major Franchise ও International Series ফিল্টার
         if not is_allowed_tier1_match(series, desc, m_type, source_cat):
             continue
 
@@ -209,8 +207,11 @@ def fetch_todays_matches() -> tuple[list, dict]:
             "session_sent": False,
             "innings_sent": False,
             "post_match_sent": False,
+            "sniper_fired": False,
             "sniper_pick": None,
-            "sniper_verdict": None
+            "sniper_odds": None,
+            "sniper_prob": None,
+            "sniper_units": 0.0
         })
 
     if not todays_list:
@@ -223,7 +224,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
 
 
 def fetch_match_center(match_id: str) -> dict:
-    """টস রেজাল্ট, লাইভ স্কোরকার্ড এবং কনফার্মড Playing XI আনে।"""
+    """টস রেজাল্ট, আসল ওভারসহ লাইভ স্কোরকার্ড এবং কনফার্মড Playing XI আনে।"""
     info = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{match_id}")
     scard = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{match_id}/scard")
 
@@ -243,12 +244,14 @@ def fetch_match_center(match_id: str) -> dict:
 
     for idx, inn in enumerate(scard.get("scoreCard", [])):
         bat_team = inn.get("batTeamDetails", {}).get("batTeamShortName", "")
+        bat_full = inn.get("batTeamDetails", {}).get("batTeamName", bat_team)
         score_det = inn.get("scoreDetails", {})
-        runs = score_det.get("runs", 0)
-        wkts = score_det.get("wickets", 0)
-        overs = score_det.get("overs", 0.0)
+        runs = int(score_det.get("runs", 0) or 0)
+        wkts = int(score_det.get("wickets", 0) or 0)
+        overs = float(score_det.get("overs", 0.0) or 0.0)
         innings_data.append({
             "team": bat_team,
+            "team_full": bat_full,
             "runs": runs,
             "wickets": wkts,
             "overs": overs
@@ -293,11 +296,11 @@ def fetch_weather_dew(lat: float, lon: float, target_ts: int) -> dict:
             spread = round(temp - dew, 1)
 
             if spread <= 2.5 and hum >= 75:
-                dew_tag = "Heavy Dew Expected (Chase Boost)"
+                dew_tag = "High"
             elif spread <= 4.5:
-                dew_tag = "Moderate Evening Dew"
+                dew_tag = "Moderate"
             else:
-                dew_tag = "Low Dew / Dry Outfield"
+                dew_tag = "Low"
 
             return {
                 "ok": True,
@@ -314,23 +317,25 @@ def fetch_weather_dew(lat: float, lon: float, target_ts: int) -> dict:
         "ok": False,
         "temp": 26,
         "humidity": 65,
-        "dew_point": 19,
-        "rain_pct": 10,
-        "dew_tag": "Standard Conditions"
+        "dew_point": 18.5,
+        "rain_pct": 0,
+        "dew_tag": "Moderate"
     }
 
 
-def fetch_market_odds(t1_full: str, t2_full: str, match_id: str) -> dict:
-    """প্রথমে The Odds API এবং পরে CricLine Advance থেকে আসল মার্কেট অডস ও সেশন লাইন আনে।"""
+def fetch_market_odds(t1_full: str, t2_full: str, include_odds_api: bool = True) -> dict:
+    """The Odds API ও CricLine Advance থেকে লাইভ অডস এবং সেশন লাইন আনে (ক্রেডিট বাঁচিয়ে)।"""
     result = {
         "odds_available": False,
         "source": "None",
         "t1_odds": None,
         "t2_odds": None,
-        "session_6ov_line": None
+        "session_6ov_line": None,
+        "session_10ov_line": None,
+        "lambi_20ov_line": None
     }
 
-    if ODDS_API_KEY:
+    if include_odds_api and ODDS_API_KEY:
         try:
             url = (
                 f"https://api.the-odds-api.com/v4/sports/cricket/odds/"
@@ -355,8 +360,8 @@ def fetch_market_odds(t1_full: str, t2_full: str, match_id: str) -> dict:
                                     result.update({
                                         "odds_available": True,
                                         "source": bms[0].get("title", "TheOddsAPI"),
-                                        "t1_odds": o1,
-                                        "t2_odds": o2
+                                        "t1_odds": round(o1, 2),
+                                        "t2_odds": round(o2, 2)
                                     })
                                     break
         except Exception as e:
@@ -369,11 +374,17 @@ def fetch_market_odds(t1_full: str, t2_full: str, match_id: str) -> dict:
             for item in items:
                 blob = json.dumps(item).lower()
                 if t1_full.lower()[:5] in blob and t2_full.lower()[:5] in blob:
-                    s_over = item.get("s_ovr") or item.get("session_over")
+                    s_over = str(item.get("s_ovr") or item.get("session_over") or "")
                     s_max = item.get("s_max") or item.get("session_run")
-                    if s_over and str(s_over) == "6" and s_max:
+                    if s_max:
                         try:
-                            result["session_6ov_line"] = float(s_max)
+                            val = float(s_max)
+                            if s_over == "6":
+                                result["session_6ov_line"] = val
+                            elif s_over == "10":
+                                result["session_10ov_line"] = val
+                            elif s_over == "20":
+                                result["lambi_20ov_line"] = val
                         except Exception:
                             pass
                     if not result["odds_available"]:
