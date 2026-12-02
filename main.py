@@ -21,12 +21,21 @@ BDT = pytz.timezone(LOCAL_TZ)
 
 
 def load_state() -> dict:
+    default_ledger = {
+        "fired": 0,
+        "wins": 0,
+        "losses": 0,
+        "dropped": 0,
+        "net_units": 0.0
+    }
     if os.path.exists(STATE_FILE):
         try:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, dict) and "matches" in data:
-                    data.setdefault("ledger", {"fired": 0, "wins": 0, "losses": 0, "dropped": 0, "net_units": 0.0})
+                    ledger = data.setdefault("ledger", {})
+                    for k, v in default_ledger.items():
+                        ledger.setdefault(k, v)
                     return data
         except Exception:
             pass
@@ -34,7 +43,7 @@ def load_state() -> dict:
         "daily_synced_date": "",
         "matches": [],
         "history": {},
-        "ledger": {"fired": 0, "wins": 0, "losses": 0, "dropped": 0, "net_units": 0.0}
+        "ledger": default_ledger
     }
 
 
@@ -110,7 +119,6 @@ def run():
 
         elif stage == "POST_TOSS":
             center = fetch_match_center(m["match_id"])
-            # টস এখনো আপডেট না হলে এবং ম্যাচ শুরু হতে ৫+ মিনিট বাকি থাকলে পরের সাইকেলে অপেক্ষা করবে
             if not center.get("toss_winner") and now_ts < (m["start_ts"] - 300):
                 print(f"[Wait Toss] {m['t1']} vs {m['t2']} toss not published yet.")
                 continue
@@ -140,7 +148,6 @@ def run():
             if not innings:
                 continue
             inn1 = innings[0]
-            # আসল ওভার ৫.০ থেকে ৯.৫-এর মধ্যে হলেই কেবল পাঠাবে — কখনো ০/০ পাঠাবে না!
             if 5.0 <= inn1["overs"] <= 9.5 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
                 weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
                 msg = format_session_alert(m, inn1, weather)
@@ -180,7 +187,6 @@ def run():
             center = fetch_match_center(m["match_id"])
             state_low = (center.get("state") or "").lower()
             status_low = (center.get("status") or "").lower()
-            # শুধুমাত্র অফিশিয়াল রেজাল্ট ঘোষিত হলেই পাঠাবে (অথবা ম্যাচ পরিত্যক্ত/৮ ঘণ্টা পার হলে)
             is_finished = any(
                 k in state_low or k in status_low
                 for k in ["complete", "won by", "tied", "no result", "abandoned"]
