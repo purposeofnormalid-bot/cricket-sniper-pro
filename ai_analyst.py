@@ -6,7 +6,6 @@ from config import GEMINI_API_KEY, GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL
 
 
 def _extract_json(text: str) -> dict:
-    # Google Search Grounding-এর সাইটেশন মার্কার পরিষ্কার করে JSON পার্স করে
     cleaned = re.sub(r"```json\s*|\s*```", "", (text or "").strip())
     cleaned = re.sub(r"\[\d+(?:,\s*\d+)*\]", "", cleaned)
     match = re.search(r"\{.*\}", cleaned, re.DOTALL)
@@ -15,8 +14,28 @@ def _extract_json(text: str) -> dict:
     return {}
 
 
+def _discover_live_models(client) -> list:
+    """404 এলে তোর API Key-তে বর্তমানে সচল লেটেস্ট Gemini মডেলগুলো অটোমেটিক খুঁজে বের করে।"""
+    discovered = []
+    try:
+        for m in client.models.list():
+            name = getattr(m, "name", "") or ""
+            short_name = name.replace("models/", "")
+            methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            low = short_name.lower()
+            if "gemini" in low and not any(x in low for x in ["embedding", "imagen", "veo", "tts", "audio", "image", "robotics"]):
+                if not methods or any("generateContent" in str(act) for act in methods):
+                    discovered.append(short_name)
+    except Exception as e:
+        print(f"[Model List Warn] {e}")
+
+    # Flash ও Pro লেটেস্ট ভার্সনগুলো আগে রাখবে
+    discovered.sort(key=lambda x: ("flash" not in x, "pro" not in x, x), reverse=False)
+    return discovered[:3]
+
+
 def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage: str = "PRE_TOSS") -> dict:
-    """Gemini Pro + Live Google Search দিয়ে ৩-পয়েন্ট Toss Edge, Needs Toss More, Captain Mindset ও 3-Gate Trigger বের করে।"""
+    """Gemini + Live Google Search দিয়ে ৩-পয়েন্ট Toss Edge, Needs Toss More, Captain Mindset ও 3-Gate Trigger বের করে।"""
     fallback_payload = {
         "ai_ok": False,
         "model_used": "Fallback-Math",
@@ -101,7 +120,16 @@ STRICT RULES:
 }}
 """
 
-    for model_name in [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL]:
+    candidate_models = [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL]
+    tried = set()
+    need_discovery = False
+
+    while candidate_models:
+        model_name = candidate_models.pop(0)
+        if model_name in tried:
+            continue
+        tried.add(model_name)
+
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -125,6 +153,7 @@ STRICT RULES:
                 te_team = _norm_team(parsed.get("toss_edge_team"), match["t1"])
                 nt_team = _norm_team(parsed.get("needs_toss_team"), match["t2"])
 
+                print(f"[AI Success] Model used: {model_name}")
                 return {
                     "ai_ok": True,
                     "model_used": model_name,
@@ -143,7 +172,13 @@ STRICT RULES:
                     "key_risk": str(parsed.get("key_risk", fallback_payload["key_risk"]))
                 }
         except Exception as e:
-            print(f"[AI Warn] {model_name} failed: {e}")
-            continue
+            err_str = str(e)
+            print(f"[AI Warn] {model_name} failed: {err_str[:180]}")
+            if "404" in err_str and not need_discovery:
+                need_discovery = True
+                live_models = _discover_live_models(client)
+                for lm in live_models:
+                    if lm not in tried:
+                        candidate_models.append(lm)
 
     return fallback_payload
