@@ -52,6 +52,34 @@ def save_state(state: dict):
         json.dump(state, f, indent=2, ensure_ascii=False)
 
 
+def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
+    """Opening Odds vs Pre-Toss Odds মিলিয়ে STEAM / DRIFT বের করে।"""
+    o1_open = m.get("open_t1_odds")
+    o2_open = m.get("open_t2_odds")
+    o1_now = curr_odds.get("t1_odds")
+    o2_now = curr_odds.get("t2_odds")
+
+    if o1_open and o2_open and o1_now and o2_now:
+        diff1 = round(o1_now - o1_open, 2)
+        if diff1 <= -0.04:
+            return (
+                f"{m['t1']} ওপেনিং অডস {o1_open} থেকে কমে {o1_now} হয়েছে 🔥 STEAM (স্মার্ট মানি প্রি-টসে {m['t1']}-এ ঢুকছে), "
+                f"অন্যদিকে {m['t2']} {o2_open} থেকে বেড়ে {o2_now} 📉 DRIFT।"
+            )
+        elif diff1 >= 0.04:
+            return (
+                f"{m['t2']} ওপেনিং অডস {o2_open} থেকে কমে {o2_now} হয়েছে 🔥 STEAM (স্মার্ট মানি প্রি-টসে {m['t2']}-এ ঢুকছে), "
+                f"অন্যদিকে {m['t1']} {o1_open} থেকে বেড়ে {o1_now} 📉 DRIFT।"
+            )
+        else:
+            return f"{m['t1']} ({o1_open} ➔ {o1_now}) ও {m['t2']} ({o2_open} ➔ {o2_now}) ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
+
+    if o1_now and o2_now:
+        return f"বর্তমান প্রি-টস মার্কেট অডস {m['t1']} @ {o1_now} vs {m['t2']} @ {o2_now}; টসের পর লাইভ মুভমেন্ট লক হবে।"
+
+    return f"{m['t1']} ওপেনিং লাইন স্থিতিশীল; টসের পর এক্সচেঞ্জ অডস ভেরিফাই করা হবে।"
+
+
 def run():
     now_bdt = datetime.now(BDT)
     today_str = now_bdt.strftime("%Y-%m-%d")
@@ -92,11 +120,11 @@ def run():
 
         if not m.get("pre_toss_sent") and (pre_toss_ts <= now_ts < toss_ts):
             active_tasks.append((m, "PRE_TOSS"))
-        elif not m.get("post_toss_sent") and (toss_ts <= now_ts <= start_ts + 1200):
+        elif not m.get("post_toss_sent") and (toss_ts <= now_ts <= start_ts + 3600):
             active_tasks.append((m, "POST_TOSS"))
-        elif not m.get("session_sent") and (start_ts + 900 <= now_ts <= start_ts + 4200):
+        elif not m.get("session_sent") and (start_ts + 900 <= now_ts <= start_ts + 5400):
             active_tasks.append((m, "SESSION_PP"))
-        elif not m.get("innings_sent") and (start_ts + 3600 <= now_ts <= start_ts + 8400):
+        elif not m.get("innings_sent") and (start_ts + 3600 <= now_ts <= start_ts + 9000):
             active_tasks.append((m, "INNINGS_BREAK"))
         elif not m.get("post_match_sent") and (now_ts >= start_ts + 7200):
             active_tasks.append((m, "POST_MATCH"))
@@ -111,7 +139,9 @@ def run():
 
         if stage == "PRE_TOSS":
             weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
-            ai_data = analyze_match_with_ai(m, weather, stage="PRE_TOSS")
+            odds_now = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True)
+            flow_str = build_market_flow_summary(m, odds_now)
+            ai_data = analyze_match_with_ai(m, weather, stage="PRE_TOSS", market_flow_str=flow_str)
             msg = format_pre_toss_blueprint(m, weather, ai_data)
             if send_telegram(msg):
                 m["pre_toss_sent"] = True
@@ -119,7 +149,7 @@ def run():
 
         elif stage == "POST_TOSS":
             center = fetch_match_center(m["match_id"])
-            if not center.get("toss_winner") and now_ts < (m["start_ts"] - 300):
+            if not center.get("toss_winner") and now_ts < (m["start_ts"] + 600):
                 print(f"[Wait Toss] {m['t1']} vs {m['t2']} toss not published yet.")
                 continue
 
@@ -148,7 +178,7 @@ def run():
             if not innings:
                 continue
             inn1 = innings[0]
-            if 5.0 <= inn1["overs"] <= 9.5 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
+            if 4.5 <= inn1["overs"] <= 12.0 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
                 weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
                 msg = format_session_alert(m, inn1, weather)
                 if send_telegram(msg):
@@ -164,7 +194,7 @@ def run():
             state_low = (center.get("state") or "").lower()
             is_break = (
                 "innings break" in state_low
-                or (len(innings) == 2 and innings[1]["overs"] <= 2.5)
+                or (len(innings) == 2 and innings[1]["overs"] <= 3.0)
                 or (len(innings) == 1 and (inn1["overs"] >= 19.5 or inn1["wickets"] == 10))
             )
             if is_break and inn1["runs"] > 0:
