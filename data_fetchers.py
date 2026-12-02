@@ -7,7 +7,7 @@ from config import (
     RAPIDAPI_KEY, ODDS_API_KEY,
     CRICBUZZ_HOST, CRICLINE_HOST, LIVESCORE_HOST,
     LOCAL_TZ, MENS_TOSS_BEFORE_START, WOMENS_TOSS_BEFORE_START,
-    PRE_TOSS_LEAD_MINS
+    PRE_TOSS_LEAD_MINS, MAJOR_LEAGUE_KEYWORDS, BLOCKED_KEYWORDS
 )
 
 BDT = pytz.timezone(LOCAL_TZ)
@@ -45,8 +45,31 @@ def match_venue(venue_text: str) -> dict:
 
 def is_womens_fixture(series: str, desc: str, t1: str, t2: str) -> bool:
     blob = f"{series} {desc} {t1} {t2}".lower()
-    keywords = ["women", "wbbl", "wpl", "womens", "women's", "fairbreak", "u19 women"]
+    keywords = ["women", "wbbl", "wpl", "womens", "women's", "fairbreak"]
     return any(k in blob for k in keywords)
+
+
+def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: str) -> bool:
+    """শুধুমাত্র সিনিয়র International / Bilateral Series এবং Major Franchise Leagues অনুমোদন করে।"""
+    blob = f"{series} {desc}".lower()
+
+    # ১. ডোমেস্টিক / সফটবল / U19 / A-টিম সরাসরি বাদ
+    if any(bk in blob for bk in BLOCKED_KEYWORDS):
+        return False
+
+    # ২. মেজর ফ্র্যাঞ্চাইজি লিগ চেক (IPL, WPL, BBL, WBBL, BPL, PSL, CPL, SA20, ILT20, Hundred, MLC, LPL, Super Smash)
+    if any(lk in blob for lk in MAJOR_LEAGUE_KEYWORDS):
+        return True
+
+    # ৩. সিনিয়র ইন্টারন্যাশনাল ও বাইল্যাটারাল সিরিজ চেক
+    m_type = (match_type or "").lower()
+    intl_hints = ["tour of", "world cup", "champions trophy", "asia cup", "ashes", "tri-series", "t20i", "odi", "test"]
+    if m_type == "international" or source_cat == "international":
+        return True
+    if any(ih in blob for ih in intl_hints):
+        return True
+
+    return False
 
 
 def _rapid_get(host: str, path: str, params: dict = None) -> dict:
@@ -67,29 +90,52 @@ def _rapid_get(host: str, path: str, params: dict = None) -> dict:
 
 
 def fetch_todays_matches() -> tuple[list, dict]:
-    """আজকের BDT তারিখের সব Men's ও Women's ম্যাচ ফেচ করে এবং স্টেল ম্যাচ বাদ দেয়।"""
+    """আজকের BDT তারিখের সব Major Franchise ও International ম্যাচ ফেচ করে (রাতের ম্যাচসহ)।"""
     health = {"cricbuzz": False, "backup": False}
     now_bdt = datetime.now(BDT)
     today_str = now_bdt.strftime("%Y-%m-%d")
     now_ts = int(time.time())
 
     raw_matches = []
+
+    # ১. লাইভ ও আপকামিং মেইন ফিড
     for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
         data = _rapid_get(CRICBUZZ_HOST, endpoint)
         if data:
             health["cricbuzz"] = True
         for tm in data.get("typeMatches", []):
+            m_type = tm.get("matchType", "")
             for sm in tm.get("seriesMatches", []):
                 wrapper = sm.get("seriesAdWrapper") or sm
+                s_name = wrapper.get("seriesName", "")
                 for m in wrapper.get("matches", []):
                     info = m.get("matchInfo", {})
                     if info:
-                        raw_matches.append((info, m.get("matchScore", {})))
+                        if not info.get("seriesName"):
+                            info["seriesName"] = s_name
+                        raw_matches.append((info, m_type, ""))
+
+    # ২. ডেডিকেটেড Schedule ফিড (যাতে রাতের ডাবল-হেডার ম্যাচ যেমন 8:30 PM ILT20 কখনো বাদ না পড়ে)
+    for cat in ["international", "league", "women"]:
+        s_data = _rapid_get(CRICBUZZ_HOST, f"/schedule/v1/{cat}")
+        if s_data:
+            health["cricbuzz"] = True
+        for sched in s_data.get("matchScheduleMap", []):
+            wrapper = sched.get("scheduleAdWrapper")
+            if not wrapper:
+                continue
+            for item in wrapper.get("matchScheduleList", []):
+                s_name = item.get("seriesName", "")
+                for info in item.get("matchInfo", []):
+                    if info:
+                        if not info.get("seriesName"):
+                            info["seriesName"] = s_name
+                        raw_matches.append((info, "", cat))
 
     seen_ids = set()
     todays_list = []
 
-    for info, score in raw_matches:
+    for info, m_type, source_cat in raw_matches:
         mid = str(info.get("matchId", ""))
         if not mid or mid in seen_ids:
             continue
@@ -103,24 +149,29 @@ def fetch_todays_matches() -> tuple[list, dict]:
         match_date_str = start_bdt.strftime("%Y-%m-%d")
         state_str = (info.get("state") or "").lower()
 
-        # স্ট্রিক্ট BDT ডেট লক: আজকের ম্যাচ অথবা গত ৫ ঘণ্টার মধ্যে শুরু হওয়া লাইভ ম্যাচ
+        # স্ট্রিক্ট BDT ডেট লক: আজকের ম্যাচ অথবা বর্তমানে লাইভ ম্যাচ
         is_today = (match_date_str == today_str)
         is_recent_live = (state_str in ["in progress", "toss", "innings break"] and (now_ts - start_ts) <= 18000)
         if not (is_today or is_recent_live):
+            continue
+
+        series = info.get("seriesName", "")
+        desc = info.get("matchDesc", "")
+
+        # শুধুমাত্র Major Franchise ও International Series ফিল্টার
+        if not is_allowed_tier1_match(series, desc, m_type, source_cat):
             continue
 
         t1 = info.get("team1", {}).get("teamSName") or info.get("team1", {}).get("teamName", "Team A")
         t2 = info.get("team2", {}).get("teamSName") or info.get("team2", {}).get("teamName", "Team B")
         t1_full = info.get("team1", {}).get("teamName", t1)
         t2_full = info.get("team2", {}).get("teamName", t2)
-        series = info.get("seriesName", "")
-        desc = info.get("matchDesc", "")
         m_format = info.get("matchFormat", "T20")
         venue_raw = info.get("venueInfo", {}).get("ground", "")
         city_raw = info.get("venueInfo", {}).get("city", "")
         venue_obj = match_venue(f"{venue_raw} {city_raw}")
 
-        womens = is_womens_fixture(series, desc, t1_full, t2_full)
+        womens = is_womens_fixture(series, desc, t1_full, t2_full) or (source_cat == "women")
         toss_before = WOMENS_TOSS_BEFORE_START if womens else MENS_TOSS_BEFORE_START
         toss_ts = start_ts - (toss_before * 60)
         pre_toss_ts = toss_ts - (PRE_TOSS_LEAD_MINS * 60)
@@ -162,7 +213,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
             "sniper_verdict": None
         })
 
-    # Cricbuzz ব্যর্থ হলে LiveScore ব্যাকআপ চেক
     if not todays_list:
         ls_data = _rapid_get(LIVESCORE_HOST, "/matches/v2/list-live", {"Category": "cricket"})
         if ls_data:
@@ -223,7 +273,7 @@ def fetch_match_center(match_id: str) -> dict:
 
 
 def fetch_weather_dew(lat: float, lon: float, target_ts: int) -> dict:
-    """Open-Meteo ফ্রি API থেকে ম্যাচের সময়ের তাপমাত্রা, আর্দ্রতা, বৃষ্টি ও Dew Point আনে।"""
+    """Open-Meteo ফ্রি API থেকে ম্যাচের সময়ের তাপমাত্রা, আর্দ্রতা, বৃষ্টি ও Dew Point আনে।"""
     url = (
         f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
         f"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation_probability"
@@ -280,7 +330,6 @@ def fetch_market_odds(t1_full: str, t2_full: str, match_id: str) -> dict:
         "session_6ov_line": None
     }
 
-    # ১. The Odds API (UK/AU বুকমেকার ও Betfair এক্সচেঞ্জ অডস)
     if ODDS_API_KEY:
         try:
             url = (
@@ -313,7 +362,6 @@ def fetch_market_odds(t1_full: str, t2_full: str, match_id: str) -> dict:
         except Exception as e:
             print(f"[OddsAPI Warn] {e}")
 
-    # ২. CricLine Advance (সেশন লাইন ও লাইভ এক্সচেঞ্জ রেট ব্যাকআপ)
     cl_data = _rapid_get(CRICLINE_HOST, "/live-matches")
     if isinstance(cl_data, dict):
         items = cl_data.get("data") or cl_data.get("matches") or []
