@@ -86,7 +86,7 @@ def run():
     state = load_state()
     state_changed = False
 
-    # ==================== ১. ডেইলি শিডিউল সিঙ্ক + রাতের রানিং ম্যাচ ক্যারি-ওভার ====================
+    # ==================== ১. ডেইলি শিডিউল সিঙ্ক + অসমাপ্ত ম্যাচ ক্যারি-ওভার ====================
     if state.get("daily_synced_date") != today_str:
         prev_date = state.get("daily_synced_date")
         prev_matches = state.get("matches", [])
@@ -97,10 +97,10 @@ def run():
                 for old_k in keys[:-30]:
                     del state["history"][old_k]
 
-        # রাত ১২টার পরও যেসব রাতের ম্যাচ শেষ হয়নি, সেগুলো মুছবে না
+        # যতক্ষণ না ম্যাচ শেষ হচ্ছে (১৪ ঘণ্টা পর্যন্ত ডিলে হলেও), আগের দিনের ম্যাচ ব্যাকগ্রাউন্ডে চালু থাকবে
         carry_over = [
             old_m for old_m in prev_matches
-            if not old_m.get("post_match_sent") and (now_ts - old_m.get("start_ts", 0)) <= 28800
+            if not old_m.get("post_match_sent") and (now_ts - old_m.get("start_ts", 0)) <= 50400
         ]
 
         todays_matches, health = fetch_todays_matches()
@@ -116,9 +116,9 @@ def run():
         radar_msg = format_midnight_radar(today_str, todays_matches, health)
         send_telegram(radar_msg)
         state_changed = True
-        print(f"[Daily Sync] Synced {len(todays_matches)} new + {len(carry_over)} active night matches.")
+        print(f"[Daily Sync] Synced {len(todays_matches)} new + {len(carry_over)} active carry-over matches.")
 
-    # ==================== ২. ZERO-CREDIT LOCAL GATE ====================
+    # ==================== ২. ZERO-CREDIT LOCAL GATE (মাল্টি-ম্যাচ ও ডিলে-প্রুফ) ====================
     matches = state.get("matches", [])
     if not matches:
         if state_changed:
@@ -126,35 +126,30 @@ def run():
         print("[Zero-Credit Sleep] No Tier-1 matches scheduled today. 0 API calls used.")
         return
 
-    active_tasks = []
+    active_matches = []
     for m in matches:
-        start_ts = m["start_ts"]
-        toss_ts = m["toss_ts"]
-        pre_toss_ts = m["pre_toss_ts"]
+        if m.get("post_match_sent"):
+            continue
+        # প্রি-টস থেকে শুরু করে ম্যাচ একদম শেষ না হওয়া পর্যন্ত (সর্বোচ্চ ১৪ ঘণ্টা) মনিটরিং চালু থাকবে
+        if m["pre_toss_ts"] <= now_ts <= m["start_ts"] + 50400:
+            active_matches.append(m)
 
-        if not m.get("pre_toss_sent") and (pre_toss_ts <= now_ts < toss_ts):
-            active_tasks.append((m, "PRE_TOSS"))
-        elif not m.get("post_toss_sent") and (toss_ts <= now_ts <= start_ts + 4500):
-            active_tasks.append((m, "POST_TOSS"))
-        elif not m.get("session_sent") and (start_ts + 900 <= now_ts <= start_ts + 6600):
-            active_tasks.append((m, "SESSION_PP"))
-        elif not m.get("innings_sent") and (start_ts + 3600 <= now_ts <= start_ts + 11400):
-            active_tasks.append((m, "INNINGS_BREAK"))
-        elif not m.get("post_match_sent") and (now_ts >= start_ts + 7200):
-            active_tasks.append((m, "POST_MATCH"))
-
-    if not active_tasks:
+    if not active_matches:
         if state_changed:
             save_state(state)
         print(f"[Zero-Credit Sleep] {now_bdt.strftime('%I:%M %p BDT')} — No match in active window. 0 API calls used.")
         return
 
-    # ==================== ৩. স্নাইপার অ্যালার্ট এক্সিকিউশন ====================
-    for m, stage in active_tasks:
-        print(f"[Sniper Check] {m['t1']} vs {m['t2']} -> Stage: {stage}")
+    # ==================== ৩. প্যারালাল স্নাইপার এক্সিকিউশন (প্রতিটি ম্যাচ স্বাধীনভাবে চলবে) ====================
+    for m in active_matches:
+        start_ts = m["start_ts"]
+        toss_ts = m["toss_ts"]
+        pre_toss_ts = m["pre_toss_ts"]
 
-        if stage == "PRE_TOSS":
-            weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
+        # ধাপ ১: PRE-TOSS (টসের আগে বা ডিলে চলাকালীন একবারই পাঠাবে)
+        if not m.get("pre_toss_sent") and (pre_toss_ts <= now_ts < start_ts + 14400):
+            print(f"[Sniper Active] {m['t1']} vs {m['t2']} -> Stage: PRE_TOSS")
+            weather = fetch_weather_dew(m["lat"], m["lon"], start_ts)
             odds_now = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True)
             flow_str = build_market_flow_summary(m, odds_now)
             ai_data = analyze_match_with_ai(m, weather, stage="PRE_TOSS", market_flow_str=flow_str)
@@ -162,14 +157,42 @@ def run():
             if send_telegram(msg):
                 m["pre_toss_sent"] = True
                 state_changed = True
-
-        elif stage == "POST_TOSS":
-            center = fetch_match_center(m["match_id"])
-            if not center.get("toss_winner") and now_ts < (m["start_ts"] + 900):
-                print(f"[Wait Toss] {m['t1']} vs {m['t2']} toss not published yet.")
+            if now_ts < toss_ts:
                 continue
 
-            weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
+        if now_ts < toss_ts:
+            continue
+
+        # টস সময় পার হলে প্রতি সাইকেলে একবারই স্কোরকার্ড ও স্ট্যাটাস আনবে
+        center = fetch_match_center(m["match_id"])
+        state_low = (center.get("state") or "").lower()
+        status_low = (center.get("status") or "").lower()
+        innings = center.get("innings", [])
+
+        is_finished = any(
+            k in state_low or k in status_low
+            for k in ["complete", "won by", "tied", "no result", "abandoned"]
+        )
+
+        # ম্যাচ অফিশিয়ালি শেষ বা পরিত্যক্ত হলেই কেবল POST_MATCH পাঠাবে
+        if is_finished or (now_ts >= start_ts + 50400):
+            if not m.get("post_match_sent"):
+                print(f"[Sniper Active] {m['t1']} vs {m['t2']} -> Stage: POST_MATCH")
+                msg = format_post_match_audit(m, center, state["ledger"])
+                if send_telegram(msg):
+                    m["post_match_sent"] = True
+                    state_changed = True
+            continue
+
+        # ধাপ ২: CONFIRMED TOSS (যতক্ষণ না টস হচ্ছে বা ম্যাচ পরিত্যক্ত হচ্ছে, ততক্ষণ অপেক্ষা করবে)
+        if not m.get("post_toss_sent"):
+            toss_ready = bool(center.get("toss_winner")) or (len(innings) >= 1 and innings[0]["overs"] > 0)
+            if not toss_ready:
+                print(f"[Rain/Delay Wait] {m['t1']} vs {m['t2']} — Waiting for toss ({center.get('status') or 'Delayed'}).")
+                continue
+
+            print(f"[Sniper Active] {m['t1']} vs {m['t2']} -> Stage: POST_TOSS")
+            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
             ai_data = analyze_match_with_ai(m, weather, center=center, stage="POST_TOSS")
             odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True)
             gate = evaluate_three_gates(m, center, ai_data, odds_data, weather)
@@ -188,62 +211,48 @@ def run():
                     state["ledger"]["dropped"] += 1
                 state_changed = True
 
-        elif stage == "SESSION_PP":
-            center = fetch_match_center(m["match_id"])
-            innings = center.get("innings", [])
-            if not innings:
-                continue
+        # ধাপ ৩: POWERPLAY / SESSION REVIEW (ঘড়ি নয়, আসল ওভার 4.5–15.0 দেখেই পাঠাবে)
+        if m.get("post_toss_sent") and not m.get("session_sent") and len(innings) >= 1:
             inn1 = innings[0]
-            # ক্রন দেরি হলেও ১৫ ওভার পর্যন্ত ১ম ইনিংস রিভিউ ক্যাচ করবে
-            if 4.5 <= inn1["overs"] <= 15.0 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
-                weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
+            if len(innings) >= 2 or inn1["overs"] > 15.0:
+                m["session_sent"] = True
+                state_changed = True
+            elif 4.5 <= inn1["overs"] <= 15.0 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
+                print(f"[Sniper Active] {m['t1']} vs {m['t2']} -> Stage: SESSION_PP ({inn1['overs']} ov)")
+                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
                 msg = format_session_alert(m, inn1, weather)
                 if send_telegram(msg):
                     m["session_sent"] = True
                     state_changed = True
 
-        elif stage == "INNINGS_BREAK":
-            center = fetch_match_center(m["match_id"])
-            innings = center.get("innings", [])
-            if not innings:
-                continue
+        # ধাপ ৪: 1ST INNINGS BREAK (১ম ইনিংস শেষ হওয়ার সাথে সাথেই পাঠাবে, যত ডিলেই হোক)
+        if not m.get("innings_sent") and len(innings) >= 1:
             inn1 = innings[0]
-            state_low = (center.get("state") or "").lower()
-            # ২য় ইনিংসের ৮ ওভারের মধ্যে ক্রন রান হলেও ইনিংস ব্রেক কল ক্যাচ করবে
-            is_break = (
-                "innings break" in state_low
-                or (len(innings) == 2 and innings[1]["overs"] <= 8.0)
-                or (len(innings) == 1 and (inn1["overs"] >= 19.5 or inn1["wickets"] == 10))
-            )
-            if is_break and inn1["runs"] > 0:
-                weather = fetch_weather_dew(m["lat"], m["lon"], m["start_ts"])
-                odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True)
-                msg, break_up = format_innings_break(m, inn1, odds_data, weather)
-                if send_telegram(msg):
-                    m["innings_sent"] = True
-                    if break_up["new_fire"]:
-                        m["sniper_fired"] = True
-                        m["sniper_pick"] = break_up["pick"]
-                        m["sniper_odds"] = break_up["odds"]
-                        m["sniper_prob"] = break_up["prob"]
-                        m["sniper_units"] = break_up["units"]
-                        state["ledger"]["fired"] += 1
-                        state["ledger"]["dropped"] = max(0, state["ledger"]["dropped"] - 1)
-                    state_changed = True
-
-        elif stage == "POST_MATCH":
-            center = fetch_match_center(m["match_id"])
-            state_low = (center.get("state") or "").lower()
-            status_low = (center.get("status") or "").lower()
-            is_finished = any(
-                k in state_low or k in status_low
-                for k in ["complete", "won by", "tied", "no result", "abandoned"]
-            )
-            if is_finished or (now_ts >= m["start_ts"] + 28800):
-                msg = format_post_match_audit(m, center, state["ledger"])
-                if send_telegram(msg):
-                    m["post_match_sent"] = True
-                    state_changed = True
+            if len(innings) == 2 and innings[1]["overs"] > 8.0:
+                m["innings_sent"] = True
+                state_changed = True
+            else:
+                is_break = (
+                    "innings break" in state_low
+                    or (len(innings) == 2 and innings[1]["overs"] <= 8.0)
+                    or (len(innings) == 1 and (inn1["overs"] >= 19.5 or inn1["wickets"] == 10))
+                )
+                if is_break and inn1["runs"] > 0:
+                    print(f"[Sniper Active] {m['t1']} vs {m['t2']} -> Stage: INNINGS_BREAK")
+                    weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
+                    odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True)
+                    msg, break_up = format_innings_break(m, inn1, odds_data, weather)
+                    if send_telegram(msg):
+                        m["innings_sent"] = True
+                        if break_up["new_fire"]:
+                            m["sniper_fired"] = True
+                            m["sniper_pick"] = break_up["pick"]
+                            m["sniper_odds"] = break_up["odds"]
+                            m["sniper_prob"] = break_up["prob"]
+                            m["sniper_units"] = break_up["units"]
+                            state["ledger"]["fired"] += 1
+                            state["ledger"]["dropped"] = max(0, state["ledger"]["dropped"] - 1)
+                        state_changed = True
 
     if state_changed:
         save_state(state)
