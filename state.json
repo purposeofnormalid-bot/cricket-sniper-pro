@@ -68,7 +68,7 @@
       "open_t2_odds": null,
       "status": "Match starts at Dec 03, 12:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "innings_sent": false,
