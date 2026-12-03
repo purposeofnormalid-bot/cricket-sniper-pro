@@ -39,6 +39,12 @@ def devig_odds(odds_a: float, odds_b: float) -> tuple[float, float]:
     return round((imp_a / total) * 100.0, 1), round((imp_b / total) * 100.0, 1)
 
 
+def compute_min_target_odds(model_prob: float) -> float:
+    """মডেলের উইন চান্স থেকে +MIN_VALUE_EDGE ধরে ম্যানুয়াল বেটের জন্য ন্যূনতম টার্গেট অডস হিসাব করে।"""
+    eff_market_prob = max(15.0, model_prob - MIN_VALUE_EDGE)
+    return round(100.0 / eff_market_prob, 2)
+
+
 def compute_adaptive_par(base_par: int, dew_tag: str) -> int:
     if "High" in dew_tag:
         return base_par + 6
@@ -63,7 +69,7 @@ def compute_dls_projection(runs: int, wickets: int, overs: float, adap_par: int)
 
 
 def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: dict, weather: dict) -> dict:
-    """3-Gate Verification: Gate 1 (Toss Trigger) + Gate 2 (Playing XI Shock) + Gate 3 (Odds Value)"""
+    """3-Gate Verification + Manual Odds Check Mode যখন Gate 1 ও 2 পাস করে কিন্তু Odds ফিড থাকে না।"""
     fav_team = ai_data["favored_team"]
     is_t1 = (fav_team == match["t1"])
     toss_winner = center.get("toss_winner", "")
@@ -99,12 +105,13 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
     t1_model = fav_prob if is_t1 else round(100.0 - fav_prob, 1)
     t2_model = round(100.0 - t1_model, 1)
 
+    min_target_odds = compute_min_target_odds(fav_prob)
     gate3_pass = False
+    manual_check = False
     market_prob = None
     decimal_odds = None
     edge = 0.0
     units = 0.0
-    g3_note = "লাইভ অডস ফিড না থাকায় জিরো-গেসিং নিয়মে স্কিপ।"
 
     if odds_data.get("odds_available") and odds_data.get("t1_odds") and odds_data.get("t2_odds"):
         p1, p2 = devig_odds(odds_data["t1_odds"], odds_data["t2_odds"])
@@ -120,12 +127,32 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
             units = round(min(2.5, max(1.0, kelly * 15.0)), 1)
             g3_note = f"Model (<code>{fav_prob}%</code>) মার্কেট অডসের (<code>{market_prob}% @ {decimal_odds}</code>) চেয়ে <code>{edge:+}%</code> এগিয়ে।"
         else:
-            g3_note = f"ম্যাচ ক্লোজ বা ভ্যালু এজ কম (Model <code>{fav_prob}%</code> vs Market <code>{market_prob}%</code>)।"
+            g3_note = f"ম্যাচ ক্লোজ বা ভ্যালু এজ কম (Model <code>{fav_prob}%</code> vs Market <code>{market_prob}%</code>; ন্যূনতম দরকার <code>{min_target_odds}+</code>)।"
+    else:
+        if gate1_pass and gate2_pass and fav_prob >= MIN_MODEL_PROB:
+            manual_check = True
+            g3_note = f"API-তে লাইভ অডস নেই—ম্যানুয়াল চেক মোড চালু (ন্যূনতম টার্গেট অডস <code>{min_target_odds}+</code>)।"
+        else:
+            g3_note = "লাইভ অডস ফিড না থাকায় জিরো-গেসিং নিয়মে স্কিপ।"
 
     all_passed = gate1_pass and gate2_pass and gate3_pass
 
+    # যে গেটটি আসলেই ফেইল করেছে, ঠিক তার সঠিক কারণ দেখানো
+    if all_passed:
+        why_txt = f"৩টি গেটই পাস করেছে—{g1_note}"
+    elif manual_check:
+        why_txt = f"Gate 1 ও Gate 2 দুটোই পাস করেছে ({fav_team} {fav_prob}%), কিন্তু API-তে লাইভ অডস না থাকায় ম্যানুয়াল চেক দেওয়া হলো।"
+    elif not gate1_pass:
+        why_txt = f"Gate 1 (Toss Trigger) মেলেনি—{g1_note} এখন কোনো বেট নেই, সরাসরি 1st Innings Break-এ স্কোর দেখে নতুন কল আসবে।"
+    elif not gate2_pass:
+        why_txt = f"Gate 2 (Playing XI Shock) ফেইল—{g2_note} মূলধন বাঁচাতে টস বেট স্কিপ করা হলো।"
+    else:
+        why_txt = f"Gate 3 (Odds Value) ফেইল—মার্কেট অডসে পর্যাপ্ত ভ্যালু এজ (+{MIN_VALUE_EDGE}%) নেই বা মডেল প্রোবাবিলিটি {MIN_MODEL_PROB}%-এর নিচে।"
+
     return {
         "fired": all_passed,
+        "manual_check": manual_check,
+        "min_target_odds": min_target_odds,
         "pick": fav_team,
         "fav_prob": fav_prob,
         "t1_model": t1_model,
@@ -140,7 +167,7 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
         "g1_note": g1_note,
         "g2_note": g2_note,
         "g3_note": g3_note,
-        "why": g1_note if all_passed else f"Pre-Toss Trigger মেলেনি—{g1_note} এখন কোনো বেট নেই, সরাসরি 1st Innings Break-এ স্কোর দেখে নতুন কল আসবে।",
+        "why": why_txt,
         "risk": ai_data.get("key_risk", "পাওয়ারপ্লেতে দ্রুত উইকেট হারানো।")
     }
 
@@ -205,7 +232,7 @@ def format_pre_toss_blueprint(m: dict, weather: dict, ai: dict) -> str:
         f"🪙 <b><u>PRE-TOSS GAMEPLAN</u> • <code>{esc(m['format'])}</code> ({cat_tag})</b>\n"
         f"<b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b>\n"
         f"🏟️ <i>{esc(m['venue'])}</i> • Toss: <code>{m['toss_bdt']} BDT</code>\n"
-        f"💧 <i>Night • Rain <code>{weather['rain_pct']}%</code> • Dew Spread <code>{weather['dew_spread']}°C</code> ({esc(weather['dew_tag'])}) • {esc(ai['pitch_type'])}</i>\n\n"
+        f"💧 <i>Rain <code>{weather['rain_pct']}%</code> • Dew Spread <code>{weather['dew_spread']}°C</code> ({esc(weather['dew_tag'])}) • {esc(ai['pitch_type'])}</i>\n\n"
         f"🎯 <b><u>TOSS EDGE &amp; MARKET FLOW: {esc(ai['toss_edge_team'])}</u></b>\n"
         f"{te_block}\n\n"
         f"⚖️ <b><u>NEEDS TOSS MORE: {esc(ai['needs_toss_team'])}</u> (<code>Toss-Dependency: HIGH</code>)</b>\n"
@@ -224,7 +251,7 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
     )
     odds_str = (
         f"{esc(m['t1'])} <code>{odds['t1_odds']}</code> vs {esc(m['t2'])} <code>{odds['t2_odds']}</code>"
-        if odds.get("odds_available") else "Feed Pending"
+        if odds.get("odds_available") else "Feed Pending (Manual Check Ready)"
     )
     adap_par = compute_adaptive_par(m["par_score"], weather["dew_tag"])
     pp_mid = round(adap_par * 0.29)
@@ -232,7 +259,12 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
 
     g1_tag = "✅ <b>PASSED</b>" if gate["g1"] else "❌ <b>MISSED</b>"
     g2_tag = "✅ <b>PASSED</b>" if gate["g2"] else "❌ <b>FAILED</b>"
-    g3_tag = "✅ <b>PASSED</b>" if gate["g3"] else "❌ <b>FAILED</b>"
+    if gate["g3"]:
+        g3_tag = "✅ <b>PASSED</b>"
+    elif gate["manual_check"]:
+        g3_tag = "🟡 <b>MANUAL CHECK</b>"
+    else:
+        g3_tag = "❌ <b>FAILED</b>"
 
     if gate["fired"]:
         call_box = (
@@ -241,6 +273,14 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
             f"• <b>Risk:</b> <i>{esc(gate['risk'])}</i></blockquote>"
         )
         sess_20 = f"Expected <code>{adap_par - 12}–{adap_par - 6}</code> ➔ ✅ <b>BET: UNDER</b> <code>{adap_par - 1.5}</code> (<code>71%</code>)"
+    elif gate["manual_check"]:
+        call_box = (
+            f"<blockquote>🟡 <b><u>MANUAL ODDS CHECK (GATE 1 &amp; 2 PASSED)</u></b>\n"
+            f"• <b>App-এ চেক কর:</b> যদি <b><u>{esc(gate['pick']).upper()} WIN @ {gate['min_target_odds']}+</u></b> থাকে ➔ ✅ <b>FIRE (<code>1.0u</code>)</b>\n"
+            f"• <b>এর নিচে থাকলে:</b> ⛔ <b>SKIP</b> <i>(ভ্যালু এজ <code>+{MIN_VALUE_EDGE}%</code>-এর কম)</i>\n"
+            f"• <b>Model Prob:</b> <code>{gate['fav_prob']}%</code> | <b>Risk:</b> <i>{esc(gate['risk'])}</i></blockquote>"
+        )
+        sess_20 = f"Expected <code>{adap_par - 5}–{adap_par + 2}</code> ➔ ⛔ <b>SKIP</b> <i>(Close)</i>"
     else:
         call_box = (
             f"<blockquote>⛔ <b><u>A+ SNIPER DROPPED</u> (NO FAKE CALL • <code>0.0u</code>)</b>\n"
@@ -248,8 +288,9 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
         )
         sess_20 = f"Expected <code>{adap_par - 3}–{adap_par + 3}</code> ➔ ⛔ <b>SKIP</b> <i>(Close)</i>"
 
-    h_odds = "✅" if odds.get("odds_available") else "⚠️"
+    h_odds = "✅" if odds.get("odds_available") else "🟡"
     h_squad = "✅" if center.get("squad_ready") else "⚠️"
+    h_ai = "✅" if ai.get("ai_ok") else "⚠️"
 
     return (
         f"🪙 <b><u>CONFIRMED TOSS • 3-GATE CHECK</u></b>\n"
@@ -266,7 +307,7 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
         f"• <b>10-Over:</b> Expected <code>{ov10_mid - 3}–{ov10_mid + 2}</code> ➔ ⛔ <b>SKIP</b> <i>(Close)</i>\n"
         f"• <b>20-Over Total:</b> {sess_20}\n\n"
         f"{call_box}\n\n"
-        f"Health: Venue ✅ | Weather ✅ | Squad {h_squad} | Odds {h_odds}"
+        f"Health: Venue ✅ | Weather ✅ | Squad {h_squad} | Odds {h_odds} | AI {h_ai}"
     )
 
 
@@ -302,7 +343,7 @@ def format_session_alert(m: dict, inn1: dict, weather: dict) -> str:
             )
     else:
         status_box = (
-            f"<blockquote>👀 <b><u>Sniper Status: WATCHING FOR BREAK SNIPER</u></b> — <i>টসে কল DROP ছিল; প্রজেক্টেড স্কোর (<code>{mid_p}</code> vs Par <code>{adap_par}</code>) দেখে ইনিংস ব্রেক-এ সেকেন্ড চান্স চেক করা হবে।</i></blockquote>"
+            f"<blockquote>👀 <b><u>Sniper Status: WATCHING FOR BREAK SNIPER</u></b> — <i>প্রজেক্টেড স্কোর (<code>{mid_p}</code> vs Par <code>{adap_par}</code>) দেখে 1st Innings Break-এ সেকেন্ড চান্স ও ম্যানুয়াল অডস চেক করা হবে।</i></blockquote>"
         )
 
     return (
@@ -348,10 +389,11 @@ def format_innings_break(m: dict, inn1: dict, odds: dict, weather: dict) -> tupl
 
     odds_str = (
         f"{esc(m['t1'])} <code>{odds['t1_odds']}</code> vs {esc(m['t2'])} <code>{odds['t2_odds']}</code>"
-        if odds.get("odds_available") else "Feed Pending"
+        if odds.get("odds_available") else "Feed Pending (Manual Check Ready)"
     )
 
     break_update = {"new_fire": False, "pick": break_pick, "prob": break_prob, "odds": None, "units": 0.0}
+    min_break_odds = compute_min_target_odds(break_prob)
 
     if m.get("sniper_fired"):
         if m.get("sniper_pick") == break_pick:
@@ -368,21 +410,29 @@ def format_innings_break(m: dict, inn1: dict, odds: dict, weather: dict) -> tupl
             )
     else:
         pick_odds = (odds["t1_odds"] if break_pick == m["t1"] else odds["t2_odds"]) if odds.get("odds_available") else None
-        if break_prob >= 66.0 and pick_odds and pick_odds >= 1.35:
+        if break_prob >= 64.0 and pick_odds and pick_odds >= min_break_odds:
             break_update.update({"new_fire": True, "odds": pick_odds, "units": 1.0})
             winner_line = f"✅ <b><u>BREAK SNIPER FIRED: {esc(break_pick)} WIN @ {pick_odds}</u></b> (<code>{break_prob}%</code>)"
             box_html = (
                 f"<blockquote>🎯 <b><u>2ND-CHANCE BREAK SNIPER LOCKED: {esc(break_pick).upper()} WIN @ {pick_odds}</u> (<code>{break_prob}%</code> | <code>1.0u</code>)</b>\n"
-                f"• <b>Why:</b> <i>টসে DROP ছিল, কিন্তু ১ম ইনিংসের স্কোরে বড় সুযোগ তৈরি হয়েছে—{reason_txt}</i>\n"
+                f"• <b>Why:</b> <i>১ম ইনিংসের স্কোরে বড় সুযোগ তৈরি হয়েছে—{reason_txt}</i>\n"
                 f"• <b>Risk:</b> <i>{risk_txt}</i></blockquote>"
+            )
+        elif break_prob >= 64.0 and not odds.get("odds_available"):
+            winner_line = f"🟡 <b><u>MANUAL BREAK CHECK: {esc(break_pick)}</u></b> (<code>{break_prob}%</code>)"
+            box_html = (
+                f"<blockquote>🟡 <b><u>2ND-CHANCE MANUAL ODDS CHECK</u></b>\n"
+                f"• <b>App-এ চেক কর:</b> যদি <b><u>{esc(break_pick).upper()} WIN @ {min_break_odds}+</u></b> থাকে ➔ ✅ <b>FIRE (<code>1.0u</code>)</b>\n"
+                f"• <b>এর নিচে থাকলে:</b> ⛔ <b>SKIP</b>\n"
+                f"• <b>Why:</b> <i>{reason_txt}</i></blockquote>"
             )
         else:
             winner_line = f"⚖️ <b>LEAN: {esc(break_pick)}</b> (<code>{break_prob}%</code>) — <i>No New Bet</i>"
             box_html = (
-                f"<blockquote>⛔ <b><u>NO BREAK BET</u> (<code>0.0u</code>):</b> <i>{reason_txt} তবে ভ্যালু অডস পর্যাপ্ত না থাকায় মূলধন সুরক্ষিত রাখা হলো।</i></blockquote>"
+                f"<blockquote>⛔ <b><u>NO BREAK BET</u> (<code>0.0u</code>):</b> <i>{reason_txt} তবে ভ্যালু এজ পর্যাপ্ত না থাকায় মূলধন সুরক্ষিত রাখা হলো।</i></blockquote>"
             )
 
-    h_odds = "✅" if odds.get("odds_available") else "⚠️"
+    h_odds = "✅" if odds.get("odds_available") else "🟡"
     msg = (
         f"🌗 <b><u>1ST INNINGS BREAK • DIRECT CALL</u></b>\n"
         f"<b>{esc(defending_team)} <code>{actual_runs}/{inn1['wickets']}</code> (<code>{inn1['overs']} ov</code>)</b>\n"
@@ -417,7 +467,6 @@ def format_second_innings_chase(m: dict, inn1: dict, inn2: dict, weather: dict) 
     chasing_team = inn2["team"]
     defending_team = inn1["team"]
 
-    # লাইভ চেজ প্রোবাবিলিটি হিসাব (CRR বনাম RRR + উইকেট হাতে থাকা + শিশির)
     rate_edge = (crr - rrr) * 6.5
     wkt_penalty = wkts_now * 5.2
     dew_bonus = 4.0 if "High" in weather["dew_tag"] else 0.0
