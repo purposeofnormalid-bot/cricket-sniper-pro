@@ -33,7 +33,7 @@
       "post_toss_sent": true,
       "session_sent": false,
       "innings_sent": false,
-      "post_match_sent": false,
+      "post_match_sent": true,
       "sniper_fired": false,
       "sniper_pick": "PRSW",
       "sniper_odds": null,
