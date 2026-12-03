@@ -40,14 +40,11 @@ MAJOR_LEAGUE_KEYWORDS = [
     "super smash"
 ]
 
-# লোকাল / ডোমেস্টিক / জুনিয়র / A-টিম টুর্নামেন্ট ব্লক লিস্ট
+# শুধুমাত্র লোকাল / ডোমেস্টিক / U19 / ওয়ার্ম-আপ ম্যাচ ব্লক লিস্ট (International & A-Tours চালু থাকবে)
 BLOCKED_KEYWORDS = [
     "syed mushtaq", "softball", "ranji", "vijay hazare", "deodhar",
     "duleep", "irani", "sheffield", "county", "csa 4-day", "quaid-e-azam",
-    "u19", "under 19", "under-19", "emerging", "a tour", "a team",
-    "a women", "a men", "india a", "england a", "australia a",
-    "pakistan a", "bangladesh a", "south africa a", "new zealand a",
-    "sri lanka a", "west indies a", "warm-up", "practice"
+    "u19", "under 19", "under-19", "warm-up", "practice"
 ]
 
 # 3-Gate Sniper Thresholds
