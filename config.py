@@ -12,7 +12,7 @@ CRICBUZZ_HOST = "cricbuzz-cricket.p.rapidapi.com"
 CRICLINE_HOST = "cricket-live-line-advance.p.rapidapi.com"
 LIVESCORE_HOST = "livescore6.p.rapidapi.com"
 
-# Gemini Dual-Model Setup (আগে Pro, ডেইলি কোটা শেষ হলে অটোমেটিক Flash ব্যাকআপ)
+# Gemini Dual-Model Setup
 GEMINI_PRIMARY_MODEL = "gemini-2.5-pro"
 GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
 
@@ -40,11 +40,14 @@ MAJOR_LEAGUE_KEYWORDS = [
     "super smash"
 ]
 
-# লোকাল / ডোমেস্টিক / জুনিয়র টুর্নামেন্ট ব্লক লিস্ট
+# লোকাল / ডোমেস্টিক / জুনিয়র / A-টিম টুর্নামেন্ট ব্লক লিস্ট
 BLOCKED_KEYWORDS = [
     "syed mushtaq", "softball", "ranji", "vijay hazare", "deodhar",
     "duleep", "irani", "sheffield", "county", "csa 4-day", "quaid-e-azam",
-    "u19", "under 19", "under-19", "emerging", "a tour", "a team", "warm-up", "practice"
+    "u19", "under 19", "under-19", "emerging", "a tour", "a team",
+    "a women", "a men", "india a", "england a", "australia a",
+    "pakistan a", "bangladesh a", "south africa a", "new zealand a",
+    "sri lanka a", "west indies a", "warm-up", "practice"
 ]
 
 # 3-Gate Sniper Thresholds
