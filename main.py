@@ -80,6 +80,29 @@ def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
     return f"{m['t1']} ওপেনিং লাইন স্থিতিশীল; টসের পর এক্সচেঞ্জ অডস ভেরিফাই করা হবে।"
 
 
+def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
+    """ডেড-ওভারের মাঝখানে প্রতি ৫ মিনিটে অযথা API কল না করে স্মার্ট কুলডাউন মেনে চলে।"""
+    if not m.get("post_toss_sent"):
+        return False
+    elapsed = now_ts - int(m.get("last_poll_ts", 0))
+    inn_cnt = int(m.get("last_inn_count", 0))
+    last_ov = float(m.get("last_overs", 0.0))
+
+    # ১ম ইনিংসের ১–৩.৫ ওভার: ৮ মিনিট কুলডাউন
+    if not m.get("session_sent") and inn_cnt == 1 and 0.1 <= last_ov < 3.5 and elapsed < 480:
+        return True
+    # ১ম ইনিংসের পাওয়ারপ্লে শেষ হওয়ার পর ৭–১৬.৫ ওভার: ৯ মিনিট কুলডাউন
+    if m.get("session_sent") and not m.get("innings_sent") and inn_cnt == 1 and last_ov < 16.5 and elapsed < 540:
+        return True
+    # ২য় ইনিংসের ১–৩.৫ ওভার: ৮ মিনিট কুলডাউন
+    if m.get("innings_sent") and not m.get("chase_sent") and inn_cnt == 2 and 0.1 <= last_ov < 3.5 and elapsed < 480:
+        return True
+    # ২য় ইনিংসের চেজ রাডার শেষ হওয়ার পর ৭–১৬.৫ ওভার: ৯ মিনিট কুলডাউন
+    if m.get("chase_sent") and not m.get("post_match_sent") and inn_cnt == 2 and last_ov < 16.5 and elapsed < 540:
+        return True
+    return False
+
+
 def run():
     now_bdt = datetime.now(BDT)
     today_str = now_bdt.strftime("%Y-%m-%d")
@@ -87,11 +110,16 @@ def run():
     state = load_state()
     state_changed = False
 
-    # ==================== ১. ডেইলি শিডিউল সিঙ্ক + অসমাপ্ত ম্যাচ ক্যারি-ওভার ====================
-    if state.get("daily_synced_date") != today_str:
+    # ==================== ১. ডেইলি হাইব্রিড সিঙ্ক + আজকের ০-ম্যাচ অটো-রেসকিউ ====================
+    rescue_flag = f"hybrid_rescued_{today_str}"
+    need_sync = (state.get("daily_synced_date") != today_str) or (
+        not state.get("matches") and not state.get(rescue_flag)
+    )
+
+    if need_sync:
         prev_date = state.get("daily_synced_date")
         prev_matches = state.get("matches", [])
-        if prev_date and prev_matches:
+        if prev_date and prev_date != today_str and prev_matches:
             state.setdefault("history", {})[prev_date] = prev_matches
             keys = sorted(state["history"].keys())
             if len(keys) > 30:
@@ -112,6 +140,7 @@ def run():
                 seen_ids.add(tm["match_id"])
 
         state["daily_synced_date"] = today_str
+        state[rescue_flag] = True
         state["matches"] = merged_matches
         radar_msg = format_midnight_radar(today_str, todays_matches, health)
         send_telegram(radar_msg)
@@ -123,7 +152,7 @@ def run():
     if not matches:
         if state_changed:
             save_state(state)
-        print("[Zero-Credit Sleep] No Tier-1 matches scheduled today. 0 API calls used.")
+        print("[Zero-Credit Sleep] No matches scheduled today. 0 API calls used.")
         return
 
     active_matches = []
@@ -139,7 +168,7 @@ def run():
         print(f"[Zero-Credit Sleep] {now_bdt.strftime('%I:%M %p BDT')} — No match in active window. 0 API calls used.")
         return
 
-    # ==================== ৩. প্যারালাল স্নাইপার এক্সিকিউশন ====================
+    # ==================== ৩. প্যারালাল হাইব্রিড স্নাইপার এক্সিকিউশন ====================
     for m in active_matches:
         start_ts = m["start_ts"]
         toss_ts = m["toss_ts"]
@@ -169,17 +198,36 @@ def run():
         if now_ts < toss_ts:
             continue
 
-        center = fetch_match_center(m["match_id"])
+        # স্মার্ট ওভার-ভিত্তিক কুলডাউন চেক (অযথা API হিট বাঁচাবে)
+        if _should_skip_poll_cooldown(m, now_ts):
+            print(f"[Cooldown Sleep] {m['t1']} vs {m['t2']} — Dead overs ({m.get('last_overs')} ov), skipping poll.")
+            continue
+
+        center = fetch_match_center(
+            match_id=m["match_id"],
+            cb_id=m.get("cb_id", ""),
+            cricapi_id=m.get("cricapi_id", ""),
+            need_xi=(not m.get("post_toss_sent")),
+            t1=m["t1"],
+            t2=m["t2"],
+            t1_full=m["t1_full"],
+            t2_full=m["t2_full"]
+        )
+        innings = center.get("innings", [])
+        m["last_poll_ts"] = now_ts
+        m["last_inn_count"] = len(innings)
+        m["last_overs"] = innings[-1]["overs"] if innings else 0.0
+        state_changed = True
+
         state_low = (center.get("state") or "").lower()
         status_low = (center.get("status") or "").lower()
-        innings = center.get("innings", [])
 
-        is_finished = any(
+        is_finished = bool(center.get("match_ended")) or any(
             k in state_low or k in status_low
             for k in ["complete", "won by", "tied", "no result", "abandoned"]
         )
 
-        # ধাপ ৬: POST_MATCH (ম্যাচ অফিশিয়ালি শেষ বা পরিত্যক্ত হলেই পাঠাবে)
+        # ধাপ ৬: POST_MATCH
         if is_finished or (now_ts >= start_ts + 50400):
             if not m.get("post_match_sent"):
                 print(f"[Sniper Active] {m['t1']} vs {m['t2']} -> Stage: POST_MATCH")
@@ -189,7 +237,7 @@ def run():
                     state_changed = True
             continue
 
-        # ধাপ ২: CONFIRMED TOSS (Pre-Toss / Opening Odds ব্যাকআপসহ)
+        # ধাপ ২: CONFIRMED TOSS
         if not m.get("post_toss_sent"):
             toss_ready = bool(center.get("toss_winner")) or (len(innings) >= 1 and innings[0]["overs"] > 0)
             if not toss_ready:
@@ -201,7 +249,6 @@ def run():
             ai_data = analyze_match_with_ai(m, weather, center=center, stage="POST_TOSS")
             odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True)
 
-            # খেলা শুরুর ঠিক পরে লাইভ অডস না থাকলে Pre-Toss বা Opening Odds ব্যাকআপ নেবে
             if not odds_data.get("odds_available"):
                 bk_o1 = m.get("pre_toss_t1_odds") or m.get("open_t1_odds")
                 bk_o2 = m.get("pre_toss_t2_odds") or m.get("open_t2_odds")
@@ -242,7 +289,7 @@ def run():
                     m["session_sent"] = True
                     state_changed = True
 
-        # ধাপ ৪: 1ST INNINGS BREAK (২য় ইনিংসের ১৬ ওভার পর্যন্ত সচল থাকবে — কখনো সাইলেন্ট স্কিপ হবে না)
+        # ধাপ ৪: 1ST INNINGS BREAK
         if not m.get("innings_sent") and len(innings) >= 1:
             inn1 = innings[0]
             is_break = (
@@ -267,7 +314,7 @@ def run():
                         state["ledger"]["dropped"] = max(0, state["ledger"]["dropped"] - 1)
                     state_changed = True
 
-        # ধাপ ৫: 2ND INNINGS CHASE RADAR (২য় ইনিংসের ৫.০ থেকে ১৫.০ ওভারের মধ্যে লাইভ চেজ কল)
+        # ধাপ ৫: 2ND INNINGS CHASE RADAR
         if m.get("innings_sent") and not m.get("chase_sent") and len(innings) == 2:
             inn1, inn2 = innings[0], innings[1]
             if inn2["overs"] > 15.0:
