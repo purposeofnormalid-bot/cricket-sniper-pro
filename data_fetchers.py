@@ -14,10 +14,10 @@ from config import (
 
 BDT = pytz.timezone(LOCAL_TZ)
 
-# একই রানে অযথা বাড়তি কল বাঁচানোর জন্য ইন-মেমোরি ক্যাশ ও রেট-লিমিট ফ্ল্যাগ
 _RAPID_BLOCKED = False
 _ODDS_RUN_CACHE = {"loaded": False, "events": []}
 _CRICAPI_LIVE_CACHE = {"loaded": False, "matches": [], "hits": None}
+_CRICSCORE_CACHE = {"loaded": False, "items": []}
 
 CORE_INTL_TEAMS = {
     "india", "australia", "england", "south africa", "new zealand",
@@ -77,32 +77,30 @@ def _has_team_from_set(text_low: str, team_set: set) -> bool:
 
 
 def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: str, t1: str = "", t2: str = "") -> bool:
-    """International, A-Tours, Major Franchises এবং (সুইচ অন থাকলে) Associate International অনুমোদন করে।"""
+    """স্ট্রিক্ট মেজর ফিল্টার: Full-Member International + A-Tours + Major Franchises।"""
     blob = f"{series} {desc} {t1} {t2}".lower()
+    teams_blob = f"{t1} {t2}".lower()
 
     if any(bk in blob for bk in BLOCKED_KEYWORDS):
         return False
 
+    # ১. মেজর ফ্র্যাঞ্চাইজি লিগ (ILT20, WBBL, BBL, IPL, WPL, BPL, PSL, SA20, CPL ইত্যাদি)
     if any(lk in blob for lk in MAJOR_LEAGUE_KEYWORDS):
         return True
-
-    if any(ft in blob for ft in MAJOR_FRANCHISE_TEAMS):
+    if any(ft in teams_blob for ft in MAJOR_FRANCHISE_TEAMS):
         return True
 
-    # সিনিয়র বা A-টিম আন্তর্জাতিক ম্যাচ (যেমন: Bangladesh vs South Africa, India A Women vs England A Women)
-    if _has_team_from_set(blob, CORE_INTL_TEAMS):
+    # ২. ফুল-মেম্বার ইন্টারন্যাশনাল ও তাদের A-টিম / উইমেন্স টিম
+    if _has_team_from_set(teams_blob, CORE_INTL_TEAMS):
         return True
 
-    # Associate International ম্যাচ (যেমন: Italy vs Nepal, Namibia vs Uganda)
-    if INCLUDE_ASSOCIATE_INTL and _has_team_from_set(blob, ASSOCIATE_INTL_TEAMS):
-        return True
-
-    m_type = (match_type or "").lower()
-    intl_hints = ["tour of", "world cup", "champions trophy", "asia cup", "ashes", "tri-series", "t20i", "odi", "test"]
-    if m_type == "international" or source_cat == "international":
-        return True
-    if any(ih in blob for ih in intl_hints):
-        return True
+    # ৩. ছোট Associate ম্যাচ কেবল INCLUDE_ASSOCIATE_INTL = True থাকলে ঢুকবে
+    if INCLUDE_ASSOCIATE_INTL:
+        if _has_team_from_set(teams_blob, ASSOCIATE_INTL_TEAMS):
+            return True
+        m_type = (match_type or "").lower()
+        if m_type == "international" or source_cat == "international":
+            return True
 
     return False
 
@@ -155,7 +153,6 @@ def _cricapi_get(endpoint: str, params: dict = None) -> dict:
 
 
 def _get_cricapi_current_matches(force_refresh: bool = False) -> list:
-    """প্রতি সাইকেলে মাত্র ১ হিটে সব লাইভ ম্যাচের স্কোর ও স্ট্যাটাস আনে।"""
     if not CRICAPI_KEY:
         return []
     if _CRICAPI_LIVE_CACHE["loaded"] and not force_refresh:
@@ -166,6 +163,20 @@ def _get_cricapi_current_matches(force_refresh: bool = False) -> list:
     _CRICAPI_LIVE_CACHE["matches"] = items if isinstance(items, list) else []
     print(f"[CricAPI Live] Loaded {len(_CRICAPI_LIVE_CACHE['matches'])} current matches (Hits Today: {_CRICAPI_LIVE_CACHE['hits']}).")
     return _CRICAPI_LIVE_CACHE["matches"]
+
+
+def _get_cricapi_cricscore(force_refresh: bool = False) -> list:
+    """মাত্র ১ হিটে সকাল থেকে রাত পর্যন্ত পুরো দিনের সব ফিক্সচার ও লাইভ স্কোর আনে।"""
+    if not CRICAPI_KEY:
+        return []
+    if _CRICSCORE_CACHE["loaded"] and not force_refresh:
+        return _CRICSCORE_CACHE["items"]
+    body = _cricapi_get("cricScore")
+    items = body.get("data") or []
+    _CRICSCORE_CACHE["loaded"] = True
+    _CRICSCORE_CACHE["items"] = items if isinstance(items, list) else []
+    print(f"[CricAPI cricScore] Loaded {len(_CRICSCORE_CACHE['items'])} full-day matches (Hits Today: {_CRICAPI_LIVE_CACHE['hits']}).")
+    return _CRICSCORE_CACHE["items"]
 
 
 def _get_active_cricket_sport_keys() -> list:
@@ -266,7 +277,7 @@ def _match_event_odds(events: list, t1_full: str, t2_full: str) -> tuple:
 
 
 def _parse_cricapi_ts(cm: dict) -> int:
-    dt_str = (cm.get("dateTimeGMT") or "").strip().replace("Z", "")
+    dt_str = (cm.get("dateTimeGMT") or "").strip().replace("Z", "").replace(" ", "T")
     if dt_str:
         try:
             dt_utc = datetime.fromisoformat(dt_str).replace(tzinfo=timezone.utc)
@@ -276,7 +287,7 @@ def _parse_cricapi_ts(cm: dict) -> int:
     return 0
 
 
-def _short_code(full_name: str, team_info: list) -> str:
+def _short_code(full_name: str, team_info: list = None) -> str:
     for ti in (team_info or []):
         if _team_matches(full_name, ti.get("name", "")) and ti.get("shortname"):
             return str(ti["shortname"]).strip()
@@ -284,6 +295,17 @@ def _short_code(full_name: str, team_info: list) -> str:
     if len(words) >= 2:
         return "".join(w[0] for w in words[:3]).upper()
     return full_name[:3].upper() if full_name else "TBA"
+
+
+def _split_cricscore_team(raw: str) -> tuple[str, str]:
+    """'Bangladesh [BAN]' থেকে ('Bangladesh', 'BAN') আলাদা করে।"""
+    txt = (raw or "").strip()
+    m = re.search(r"\[([^\]]+)\]", txt)
+    short = m.group(1).strip() if m else ""
+    full = re.sub(r"\s*\[[^\]]+\]", "", txt).strip()
+    if not short:
+        short = _short_code(full)
+    return full, short
 
 
 def _build_match_record(
@@ -303,9 +325,9 @@ def _build_match_record(
     pre_toss_bdt = datetime.fromtimestamp(pre_toss_ts, tz=timezone.utc).astimezone(BDT)
 
     st_low = f"{state_txt} {status_txt}".lower()
-    if any(k in st_low for k in ["complete", "won by", "abandon", "no result", "tied"]):
+    if any(k in st_low for k in ["complete", "result", "won by", "abandon", "no result", "tied"]):
         live_badge = "COMPLETED"
-    elif any(k in st_low for k in ["in progress", "toss", "innings break", "opt to", "chose to"]) or now_ts >= toss_ts:
+    elif any(k in st_low for k in ["in progress", "live", "toss", "innings break", "opt to", "chose to"]) or now_ts >= toss_ts:
         live_badge = "LIVE"
     else:
         live_badge = "UPCOMING"
@@ -360,37 +382,46 @@ def _build_match_record(
 
 
 def fetch_todays_matches() -> tuple[list, dict]:
-    """স্মার্ট হাইব্রিড সিঙ্ক: Cricbuzz (সর্বোচ্চ ৪ কল) + CricAPI (২ হিট) একসাথে মার্জ ও ব্যাকআপ।"""
+    """হাইব্রিড ফুল-ডে সিঙ্ক: Cricbuzz + CricAPI (cricScore + currentMatches + matches পাতা ১-২)।"""
     cricbuzz_ok = False
     cricapi_ok = False
     now_bdt = datetime.now(BDT)
     today_str = now_bdt.strftime("%Y-%m-%d")
     now_ts = int(time.time())
 
-    # ১. CricAPI থেকে আজকের সব ম্যাচ আগে লোড করা (মাত্র ২ হিট, কখনো ৪২৯ হবে না)
-    cricapi_items = []
+    # ১. CricAPI থেকে সকাল-রাত পুরো দিনের সব ম্যাচ একসাথে লোড করা (মাত্র ৪ হিট)
+    cricapi_by_id = {}
+    cricapi_by_pair = {}
+    cricscore_items = []
+
     if CRICAPI_KEY:
         cur_list = _get_cricapi_current_matches(force_refresh=True)
-        sched_body = _cricapi_get("matches", {"offset": 0})
-        sched_list = sched_body.get("data") or []
-        if cur_list or sched_list:
+        p0_list = (_cricapi_get("matches", {"offset": 0}) or {}).get("data") or []
+        p25_list = (_cricapi_get("matches", {"offset": 25}) or {}).get("data") or []
+        cricscore_items = _get_cricapi_cricscore(force_refresh=True)
+
+        if cur_list or p0_list or cricscore_items:
             cricapi_ok = True
-        seen_cid = set()
-        for cm in list(cur_list) + list(sched_list):
+
+        for cm in list(cur_list) + list(p0_list) + list(p25_list):
             cid = str(cm.get("id") or "")
-            if cid and cid not in seen_cid:
-                seen_cid.add(cid)
-                cricapi_items.append(cm)
+            if cid and cid not in cricapi_by_id:
+                cricapi_by_id[cid] = cm
+                teams = cm.get("teams") or []
+                if len(teams) >= 2:
+                    cricapi_by_pair[_pair_key(teams[0], teams[1])] = cm
 
-    # টিম পেয়ার অনুযায়ী CricAPI ম্যাপ তৈরি যাতে Cricbuzz ম্যাচের সাথে cricapi_id জোড়া যায়
-    cricapi_by_pair = {}
-    for cm in cricapi_items:
-        teams = cm.get("teams") or []
-        if len(teams) >= 2:
-            pk = _pair_key(teams[0], teams[1])
-            cricapi_by_pair[pk] = cm
+        for cs in cricscore_items:
+            cid = str(cs.get("id") or "")
+            if cid and cid not in cricapi_by_id:
+                t1_f, _ = _split_cricscore_team(cs.get("t1", ""))
+                t2_f, _ = _split_cricscore_team(cs.get("t2", ""))
+                if t1_f and t2_f:
+                    pk = _pair_key(t1_f, t2_f)
+                    if pk not in cricapi_by_pair:
+                        cricapi_by_pair[pk] = cs
 
-    # ২. Cricbuzz থেকে হালকা শিডিউল ফেচ (সর্বোচ্চ ৪ কল — ভারী সিরিজ লুপ পুরোপুরি বাদ)
+    # ২. Cricbuzz থেকে হালকা শিডিউল ফেচ (সর্বোচ্চ ৪ কল)
     raw_cb = []
     for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
         data = _rapid_get(CRICBUZZ_HOST, endpoint)
@@ -429,7 +460,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
     seen_pairs = set()
     todays_list = []
 
-    # ৩. আগে Cricbuzz-এর হাই-কোয়ালিটি (ভেন্যুসহ) ম্যাচগুলো যোগ করা
+    # ৩. আগে Cricbuzz-এর ম্যাচগুলো যোগ করা
     for info, m_type, source_cat in raw_cb:
         mid = str(info.get("matchId", ""))
         if not mid or mid in seen_ids:
@@ -467,21 +498,19 @@ def fetch_todays_matches() -> tuple[list, dict]:
             venue_raw = linked_ca.get("venue", "")
 
         womens = is_womens_fixture(series, desc, t1_full, t2_full) or (source_cat == "women")
-        rec = _build_match_record(
+        todays_list.append(_build_match_record(
             match_id=mid, cb_id=mid, cricapi_id=cid,
             series=series, desc=desc, m_format=info.get("matchFormat", "T20"), womens=womens,
             t1=t1, t2=t2, t1_full=t1_full, t2_full=t2_full,
             venue_raw=venue_raw, start_ts=start_ts,
             status_txt=info.get("status", "Scheduled"), state_txt=info.get("state", "Preview"),
             opening_events=opening_events, now_ts=now_ts
-        )
-        todays_list.append(rec)
+        ))
 
-    # ৪. Cricbuzz-এ ৪২৯ হলে বা কোনো ম্যাচ বাদ পড়লে CricAPI থেকে মার্জ করে নেওয়া
-    for cm in cricapi_items:
-        cid = str(cm.get("id") or "")
+    # ৪. CricAPI matches / currentMatches থেকে যোগ করা
+    for cid, cm in cricapi_by_id.items():
         teams = cm.get("teams") or []
-        if not cid or len(teams) < 2:
+        if len(teams) < 2:
             continue
 
         start_ts = _parse_cricapi_ts(cm)
@@ -508,24 +537,70 @@ def fetch_todays_matches() -> tuple[list, dict]:
         t1 = _short_code(t1_full, cm.get("teamInfo"))
         t2 = _short_code(t2_full, cm.get("teamInfo"))
         womens = is_womens_fixture(name_txt, "", t1_full, t2_full)
-
         venue_raw = (cm.get("venue") or "").strip()
         series_lbl = name_txt.split(",")[-1].strip() if "," in name_txt else f"{m_format} Series"
-        if any(ft in f"{t1_full} {t2_full}".lower() for ft in MAJOR_FRANCHISE_TEAMS):
-            series_lbl = f"Franchise League ({series_lbl})"
-        elif _has_team_from_set(f"{t1_full} {t2_full}".lower(), CORE_INTL_TEAMS | ASSOCIATE_INTL_TEAMS):
-            series_lbl = f"International ({series_lbl})"
-
         state_txt = "Complete" if cm.get("matchEnded") else ("In Progress" if cm.get("matchStarted") else "Preview")
-        rec = _build_match_record(
+
+        todays_list.append(_build_match_record(
             match_id=cid, cb_id="", cricapi_id=cid,
             series=series_lbl, desc=name_txt, m_format=m_format, womens=womens,
             t1=t1, t2=t2, t1_full=t1_full, t2_full=t2_full,
             venue_raw=venue_raw, start_ts=start_ts,
             status_txt=cm.get("status", "Scheduled"), state_txt=state_txt,
             opening_events=opening_events, now_ts=now_ts
-        )
-        todays_list.append(rec)
+        ))
+
+    # ৫. CricAPI cricScore থেকে বিকেল ও রাতের সব মেজর ম্যাচ নিশ্চিতভাবে যোগ করা (+ ভেন্যু ফেচ)
+    for cs in cricscore_items:
+        cid = str(cs.get("id") or "")
+        if not cid:
+            continue
+
+        start_ts = _parse_cricapi_ts(cs)
+        if not start_ts:
+            continue
+        start_bdt = datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT)
+        if start_bdt.strftime("%Y-%m-%d") != today_str:
+            continue
+
+        t1_full, t1 = _split_cricscore_team(cs.get("t1", ""))
+        t2_full, t2 = _split_cricscore_team(cs.get("t2", ""))
+        if not t1_full or not t2_full:
+            continue
+
+        series_name = (cs.get("series") or "").strip()
+        m_format = (cs.get("matchType") or "T20").upper()
+        if m_format not in ("T20", "ODI", "TEST"):
+            m_format = "T20"
+
+        if not is_allowed_tier1_match(series_name, "", "", "", t1_full, t2_full):
+            continue
+
+        pk = _pair_key(t1_full, t2_full)
+        if pk in seen_pairs:
+            continue
+        seen_pairs.add(pk)
+
+        # শুধু ফিল্টার পাস করা মেজর ম্যাচের জন্য ১ হিটে আসল ভেন্যু আনা
+        venue_raw = ""
+        mi = (_cricapi_get("match_info", {"id": cid}) or {}).get("data") or {}
+        if mi:
+            venue_raw = (mi.get("venue") or "").strip()
+            if not series_name and mi.get("name"):
+                series_name = mi["name"].split(",")[-1].strip()
+
+        womens = is_womens_fixture(series_name, "", t1_full, t2_full)
+        ms = (cs.get("ms") or "").lower()
+        state_txt = "Complete" if ms == "result" else ("In Progress" if ms == "live" else "Preview")
+
+        todays_list.append(_build_match_record(
+            match_id=cid, cb_id="", cricapi_id=cid,
+            series=series_name or f"{m_format} Series", desc=series_name, m_format=m_format, womens=womens,
+            t1=t1, t2=t2, t1_full=t1_full, t2_full=t2_full,
+            venue_raw=venue_raw, start_ts=start_ts,
+            status_txt=cs.get("status", "Scheduled"), state_txt=state_txt,
+            opening_events=opening_events, now_ts=now_ts
+        ))
 
     todays_list.sort(key=lambda x: x["start_ts"])
     health = {
@@ -559,6 +634,31 @@ def _parse_cricapi_innings(cm: dict, t1: str, t2: str, t1_full: str, t2_full: st
     return innings_data
 
 
+def _parse_cricscore_innings(cs: dict, t1: str, t2: str, t1_full: str, t2_full: str) -> list:
+    """cricScore-এর '145/4 (18.2)' ফরম্যাট থেকে ইনিংস স্কোর পার্স করে।"""
+    innings_data = []
+    pairs = [
+        (cs.get("t1s", ""), t1, t1_full),
+        (cs.get("t2s", ""), t2, t2_full)
+    ]
+    for s_txt, short_t, full_t in pairs:
+        if not s_txt:
+            continue
+        m = re.search(r"(\d+)(?:/(\d+))?\s*\(([\d.]+)", str(s_txt))
+        if m:
+            runs = int(m.group(1))
+            wkts = int(m.group(2)) if m.group(2) is not None else 10
+            overs = float(m.group(3))
+            innings_data.append({
+                "team": short_t,
+                "team_full": full_t,
+                "runs": runs,
+                "wickets": wkts,
+                "overs": overs
+            })
+    return innings_data
+
+
 def _extract_toss_from_status(status: str) -> tuple[str, str]:
     if not status:
         return "", ""
@@ -578,7 +678,7 @@ def fetch_match_center(
     t1_full: str = "",
     t2_full: str = ""
 ) -> dict:
-    """স্মার্ট হাইব্রিড সেন্টার: লাইভ স্কোরের জন্য CricAPI (০ RapidAPI কল), আর টস/XI-এর জন্য Cricbuzz + CricAPI।"""
+    """স্মার্ট হাইব্রিড সেন্টার: CricAPI (currentMatches + cricScore ব্যাকআপ) ও টসের সময় Cricbuzz/match_info।"""
     toss_winner = ""
     toss_decision = ""
     status = ""
@@ -588,7 +688,7 @@ def fetch_match_center(
     xi_team2 = []
     match_ended = False
 
-    # ১. CricAPI থেকে লাইভ স্কোর ও স্ট্যাটাস নেওয়া (সব ম্যাচের জন্য সাইকেলে মাত্র ১ হিট)
+    # ১. CricAPI currentMatches থেকে লাইভ স্কোর নেওয়া
     ca_match = None
     if CRICAPI_KEY:
         cur_matches = _get_cricapi_current_matches()
@@ -614,25 +714,35 @@ def fetch_match_center(
         innings_data = _parse_cricapi_innings(ca_match, t1, t2, t1_full, t2_full)
         toss_winner, toss_decision = _extract_toss_from_status(status)
 
-    # ২. টসের সময় হলে CricAPI match_info থেকে অফিশিয়াল টস নেওয়া (যদি স্ট্যাটাসে না থাকে)
-    if need_xi and not toss_winner and cricapi_id and CRICAPI_KEY:
+    # ২. currentMatches-এ না পেলে cricScore থেকে লাইভ স্কোর ব্যাকআপ নেওয়া
+    if not ca_match and CRICAPI_KEY:
+        for cs in _get_cricapi_cricscore():
+            if cricapi_id and str(cs.get("id")) == str(cricapi_id):
+                status = cs.get("status", "")
+                ms = (cs.get("ms") or "").lower()
+                match_ended = (ms == "result")
+                state = "Complete" if match_ended else ("In Progress" if ms == "live" else "Preview")
+                innings_data = _parse_cricscore_innings(cs, t1, t2, t1_full, t2_full)
+                toss_winner, toss_decision = _extract_toss_from_status(status)
+                break
+
+    # ৩. টসের সময় হলে বা স্কোরকার্ড দরকার হলে CricAPI match_info থেকে অফিশিয়াল টস ও স্কোর নেওয়া
+    if (need_xi or not innings_data) and cricapi_id and CRICAPI_KEY:
         mi = (_cricapi_get("match_info", {"id": cricapi_id}) or {}).get("data") or {}
         if mi:
             toss_winner = mi.get("tossWinner") or toss_winner
             toss_decision = (mi.get("tossChoice") or toss_decision).lower()
-            if not status:
-                status = mi.get("status", "")
-            if not innings_data and mi.get("score"):
+            if not status or "not started" in status.lower():
+                status = mi.get("status") or status
+            if mi.get("score"):
                 innings_data = _parse_cricapi_innings(mi, t1, t2, t1_full, t2_full)
             if mi.get("matchEnded"):
                 match_ended = True
                 state = "Complete"
 
-    # ৩. Cricbuzz ব্যবহার করবে শুধু (ক) টসের সময় Playing XI নিতে অথবা (খ) CricAPI-তে ম্যাচ না পাওয়া গেলে
+    # ৪. Cricbuzz ব্যবহার করবে শুধু টসের সময় Playing XI নিতে (যদি RapidAPI কোটা থাকে)
     effective_cb_id = cb_id or (match_id if str(match_id).isdigit() else "")
-    need_cricbuzz = bool(effective_cb_id) and (not _RAPID_BLOCKED) and (
-        need_xi or (not ca_match)
-    )
+    need_cricbuzz = bool(effective_cb_id) and (not _RAPID_BLOCKED) and (need_xi or not innings_data)
 
     if need_cricbuzz:
         info = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{effective_cb_id}")
@@ -653,23 +763,6 @@ def fetch_match_center(
             xi_team1 = [p.get("name") for p in t1_info["playerDetails"] if not p.get("substitute") and p.get("name")]
         if t2_info.get("playerDetails"):
             xi_team2 = [p.get("name") for p in t2_info["playerDetails"] if not p.get("substitute") and p.get("name")]
-
-        # শুধু CricAPI-তে স্কোর না পেলেই কেবল Cricbuzz-এর /scard কল করবে (ক্রেডিট সেভ)
-        if not innings_data and not need_xi:
-            scard = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{effective_cb_id}/scard")
-            sh = scard.get("matchHeader") or {}
-            status = sh.get("status") or scard.get("status") or status
-            state = sh.get("state") or scard.get("state") or state
-            for inn in scard.get("scoreCard", []):
-                bat_det = inn.get("batTeamDetails", {})
-                score_det = inn.get("scoreDetails", {})
-                innings_data.append({
-                    "team": bat_det.get("batTeamShortName", ""),
-                    "team_full": bat_det.get("batTeamName", ""),
-                    "runs": int(score_det.get("runs", 0) or 0),
-                    "wickets": int(score_det.get("wickets", 0) or 0),
-                    "overs": float(score_det.get("overs", 0.0) or 0.0)
-                })
 
     if not toss_winner and status:
         toss_winner, toss_decision = _extract_toss_from_status(status)
