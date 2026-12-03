@@ -26,7 +26,7 @@ MENS_TOSS_BEFORE_START = 30     # Men's টস: ম্যাচ শুরুর 
 WOMENS_TOSS_BEFORE_START = 45   # Women's / WBBL টস: ম্যাচ শুরুর ৪৫ মিনিট আগে (Pre-Toss = T-65m)
 
 # ছোট Associate International (যেমন: Italy vs Nepal, Namibia vs Uganda) চালু/বন্ধ করার সুইচ
-INCLUDE_ASSOCIATE_INTL = True
+INCLUDE_ASSOCIATE_INTL = False
 
 # শুধুমাত্র মেজর ফ্র্যাঞ্চাইজি লিগ Whitelist
 MAJOR_LEAGUE_KEYWORDS = [
