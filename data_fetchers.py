@@ -13,6 +13,9 @@ from config import (
 
 BDT = pytz.timezone(LOCAL_TZ)
 
+# একই রানে বারবার Odds API ক্রেডিট নষ্ট না করার জন্য ইন-মেমোরি ক্যাশ
+_ODDS_RUN_CACHE = {"loaded": False, "events": []}
+
 
 def load_venues():
     try:
@@ -89,37 +92,94 @@ def _rapid_get(host: str, path: str, params: dict = None) -> dict:
     return {}
 
 
-def fetch_all_opening_odds() -> list:
-    """রাত ১২:০২ AM-এ মাত্র ১টি API ক্রেডিট খরচ করে দিনের সব ম্যাচের Opening Odds আনে।"""
+def _get_active_cricket_sport_keys() -> list:
+    """The Odds API-তে ০ ক্রেডিটে বর্তমানে অ্যাক্টিভ সব ক্রিকেট লিগের key লিস্ট আনে।"""
     if not ODDS_API_KEY:
         return []
     try:
-        url = (
-            f"https://api.the-odds-api.com/v4/sports/cricket/odds/"
-            f"?apiKey={ODDS_API_KEY}&regions=uk,au&markets=h2h&oddsFormat=decimal"
-        )
+        url = f"https://api.the-odds-api.com/v4/sports/?apiKey={ODDS_API_KEY}"
         res = requests.get(url, timeout=12)
         if res.status_code == 200 and isinstance(res.json(), list):
-            return res.json()
+            keys = [
+                s["key"] for s in res.json()
+                if s.get("active") and (
+                    "cricket" in (s.get("key") or "").lower()
+                    or "cricket" in (s.get("group") or "").lower()
+                )
+            ]
+            return keys[:6]
+        print(f"[Odds Sports Status] {res.status_code}")
     except Exception as e:
-        print(f"[Opening Odds Warn] {e}")
+        print(f"[Odds Sports Warn] {e}")
     return []
+
+
+def fetch_all_opening_odds(force_refresh: bool = False) -> list:
+    """অ্যাক্টিভ ক্রিকেট লিগগুলো থেকে আসল ডেসিমাল অডস আনে এবং রানের মধ্যে ক্যাশ করে রাখে।"""
+    if not ODDS_API_KEY:
+        return []
+    if _ODDS_RUN_CACHE["loaded"] and not force_refresh:
+        return _ODDS_RUN_CACHE["events"]
+
+    all_events = []
+    sport_keys = _get_active_cricket_sport_keys()
+    for skey in sport_keys:
+        try:
+            url = (
+                f"https://api.the-odds-api.com/v4/sports/{skey}/odds/"
+                f"?apiKey={ODDS_API_KEY}&regions=uk,au&markets=h2h&oddsFormat=decimal"
+            )
+            res = requests.get(url, timeout=12)
+            if res.status_code == 200 and isinstance(res.json(), list):
+                all_events.extend(res.json())
+        except Exception as e:
+            print(f"[Odds Fetch Warn] {skey}: {e}")
+
+    _ODDS_RUN_CACHE["loaded"] = True
+    _ODDS_RUN_CACHE["events"] = all_events
+    print(f"[Odds API] Loaded {len(all_events)} events across {len(sport_keys)} active cricket keys.")
+    return all_events
+
+
+def _team_tokens(name: str) -> set:
+    stop = {"women", "womens", "women's", "men", "mens", "cricket", "team", "club", "xi", "the", "a", "w"}
+    words = re.findall(r"[a-z]+", (name or "").lower())
+    return {w for w in words if len(w) >= 3 and w not in stop}
+
+
+def _team_matches(target_full: str, candidate: str) -> bool:
+    t_low = (target_full or "").lower().strip()
+    c_low = (candidate or "").lower().strip()
+    if not t_low or not c_low:
+        return False
+    if t_low in c_low or c_low in t_low:
+        return True
+    t_toks = _team_tokens(t_low)
+    c_toks = _team_tokens(c_low)
+    if t_toks and c_toks and (t_toks & c_toks):
+        return True
+    return False
 
 
 def _match_event_odds(events: list, t1_full: str, t2_full: str) -> tuple:
     for ev in events:
-        home = (ev.get("home_team") or "").lower()
-        away = (ev.get("away_team") or "").lower()
-        if (t1_full.lower()[:5] in home or t1_full.lower()[:5] in away) and (
-            t2_full.lower()[:5] in home or t2_full.lower()[:5] in away
-        ):
+        home = ev.get("home_team") or ""
+        away = ev.get("away_team") or ""
+        t1_ok = _team_matches(t1_full, home) or _team_matches(t1_full, away)
+        t2_ok = _team_matches(t2_full, home) or _team_matches(t2_full, away)
+        if t1_ok and t2_ok:
             bms = ev.get("bookmakers", [])
             if bms:
                 outcomes = bms[0].get("markets", [{}])[0].get("outcomes", [])
                 if len(outcomes) >= 2:
-                    o_map = {o["name"].lower(): float(o["price"]) for o in outcomes}
-                    o1 = next((v for k, v in o_map.items() if t1_full.lower()[:5] in k), None)
-                    o2 = next((v for k, v in o_map.items() if t2_full.lower()[:5] in k), None)
+                    o1, o2 = None, None
+                    for o in outcomes:
+                        oname = o.get("name", "")
+                        oprice = float(o.get("price", 0) or 0)
+                        if _team_matches(t1_full, oname) and o1 is None:
+                            o1 = oprice
+                        elif _team_matches(t2_full, oname) and o2 is None:
+                            o2 = oprice
                     if o1 and o2 and o1 > 1.01 and o2 > 1.01:
                         return round(o1, 2), round(o2, 2), bms[0].get("title", "TheOddsAPI")
     return None, None, "None"
@@ -160,7 +220,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
 
     raw_matches = []
 
-    # ১. Cricbuzz Live & Upcoming
     for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
         data = _rapid_get(CRICBUZZ_HOST, endpoint)
         if data:
@@ -177,7 +236,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
                             info["seriesName"] = s_name
                         raw_matches.append((info, m_type, ""))
 
-    # ২. Cricbuzz Schedule Endpoints (All, International, League, Women)
     for cat in ["all", "international", "league", "women"]:
         s_data = _rapid_get(CRICBUZZ_HOST, f"/schedule/v1/{cat}")
         if s_data:
@@ -194,7 +252,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
                             info["seriesName"] = s_name
                         raw_matches.append((info, "", "" if cat == "all" else cat))
 
-    # ৩. Cricbuzz Active Series (WBBL, WPL, BBL, ILT20-র সব ম্যাচ ধরার জন্য)
     raw_matches.extend(_fetch_active_series_matches())
 
     opening_events = fetch_all_opening_odds()
@@ -214,7 +271,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
         start_bdt = datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT)
         match_date_str = start_bdt.strftime("%Y-%m-%d")
 
-        # স্ট্রিক্ট BDT ডেট লক: শুধুমাত্র আজকের BDT তারিখের ম্যাচই আজকের শিডিউলে ঢুকবে
         if match_date_str != today_str:
             continue
 
@@ -229,7 +285,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
         t1_full = info.get("team1", {}).get("teamName", t1)
         t2_full = info.get("team2", {}).get("teamName", t2)
 
-        # একই দিনের একই দুই দলের ডুপ্লিকেট এন্ট্রি ব্লক
         pair_key = tuple(sorted([t1_full.lower()[:6], t2_full.lower()[:6]]))
         if pair_key in seen_team_pairs:
             continue
@@ -291,6 +346,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
             "post_toss_sent": False,
             "session_sent": False,
             "innings_sent": False,
+            "chase_sent": False,
             "post_match_sent": False,
             "sniper_fired": False,
             "sniper_pick": None,
@@ -464,7 +520,7 @@ def fetch_market_odds(t1_full: str, t2_full: str, include_odds_api: bool = True)
         if isinstance(items, list):
             for item in items:
                 blob = json.dumps(item).lower()
-                if t1_full.lower()[:5] in blob and t2_full.lower()[:5] in blob:
+                if _team_matches(t1_full, blob) and _team_matches(t2_full, blob):
                     s_over = str(item.get("s_ovr") or item.get("session_over") or "")
                     s_max = item.get("s_max") or item.get("session_run")
                     if s_max:
@@ -485,9 +541,9 @@ def fetch_market_odds(t1_full: str, t2_full: str, include_odds_api: bool = True)
                             try:
                                 dec_fav = round(1.0 + (float(min_r) / 100.0), 2)
                                 dec_dog = round(1.0 / max(0.05, (1.0 - (1.0 / dec_fav) - 0.03)), 2)
-                                if t1_full.lower()[:4] in fav:
+                                if _team_matches(t1_full, fav):
                                     result.update({"odds_available": True, "source": "CricLine", "t1_odds": dec_fav, "t2_odds": dec_dog})
-                                elif t2_full.lower()[:4] in fav:
+                                elif _team_matches(t2_full, fav):
                                     result.update({"odds_available": True, "source": "CricLine", "t1_odds": dec_dog, "t2_odds": dec_fav})
                             except Exception:
                                 pass
