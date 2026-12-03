@@ -2,12 +2,13 @@ import os
 
 # GitHub Secrets থেকে অটোমেটিক লোড হবে
 RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
+CRICAPI_KEY = os.getenv("CRICAPI_KEY", "").strip()
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
-# তোর ৩টি RapidAPI Host
+# RapidAPI Hosts
 CRICBUZZ_HOST = "cricbuzz-cricket.p.rapidapi.com"
 CRICLINE_HOST = "cricket-live-line-advance.p.rapidapi.com"
 LIVESCORE_HOST = "livescore6.p.rapidapi.com"
@@ -23,6 +24,9 @@ LOCAL_TZ = "Asia/Dhaka"
 PRE_TOSS_LEAD_MINS = 20         # টসের ঠিক ২০ মিনিট আগে Pre-Toss Gameplan যাবে
 MENS_TOSS_BEFORE_START = 30     # Men's টস: ম্যাচ শুরুর ৩০ মিনিট আগে (Pre-Toss = T-50m)
 WOMENS_TOSS_BEFORE_START = 45   # Women's / WBBL টস: ম্যাচ শুরুর ৪৫ মিনিট আগে (Pre-Toss = T-65m)
+
+# ছোট Associate International (যেমন: Italy vs Nepal, Namibia vs Uganda) চালু/বন্ধ করার সুইচ
+INCLUDE_ASSOCIATE_INTL = True
 
 # শুধুমাত্র মেজর ফ্র্যাঞ্চাইজি লিগ Whitelist
 MAJOR_LEAGUE_KEYWORDS = [
@@ -40,11 +44,29 @@ MAJOR_LEAGUE_KEYWORDS = [
     "super smash"
 ]
 
-# শুধুমাত্র লোকাল / ডোমেস্টিক / U19 / ওয়ার্ম-আপ ম্যাচ ব্লক লিস্ট (International & A-Tours চালু থাকবে)
+# CricAPI-তে সিরিজের নাম না থাকলে টিমের নাম দেখে মেজর ফ্র্যাঞ্চাইজি চেনার লিস্ট
+MAJOR_FRANCHISE_TEAMS = [
+    "knight riders", "gulf giants", "desert vipers", "sharjah warriorz",
+    "sharjah warriors", "mi emirates", "dubai capitals",
+    "scorchers", "brisbane heat", "sixers", "thunder", "melbourne stars",
+    "renegades", "strikers", "hurricanes",
+    "super kings", "mumbai indians", "royal challengers", "sunrisers",
+    "delhi capitals", "rajasthan royals", "gujarat titans", "lucknow super giants",
+    "punjab kings", "up warriorz",
+    "lahore qalandars", "karachi kings", "peshawar zalmi", "quetta gladiators",
+    "multan sultans", "islamabad united",
+    "trinbago", "guyana amazon", "barbados royals", "st kitts", "saint lucia", "antigua",
+    "fortune barishal", "comilla", "rangpur riders", "sylhet", "dhaka", "khulna", "chittagong", "durbar",
+    "paarl royals", "pretoria capitals", "durban's super giants", "joburg super kings", "mi cape town",
+    "jaffna kings", "colombo strikers", "galle marvels", "kandy", "dambulla"
+]
+
+# শুধুমাত্র লোকাল / ডোমেস্টিক / U19 / ক্লাব / T10 ব্লক লিস্ট (International, Associate ও A-Tours চালু থাকবে)
 BLOCKED_KEYWORDS = [
     "syed mushtaq", "softball", "ranji", "vijay hazare", "deodhar",
     "duleep", "irani", "sheffield", "county", "csa 4-day", "quaid-e-azam",
-    "u19", "under 19", "under-19", "warm-up", "practice"
+    "u19", "under 19", "under-19", "warm-up", "practice",
+    "ecs ", "t10", "club ", "district", "academy", "premier division"
 ]
 
 # 3-Gate Sniper Thresholds
