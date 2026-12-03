@@ -81,9 +81,9 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
         elif "bat" in toss_dec and "High" in weather["dew_tag"]:
             gate1_pass = True
             g1_note = f"High Dew-এর রাতে {toss_winner} ভুল করে Bat First নিয়েছে (Stubborn Trap)।"
-        elif "bowl" in toss_dec and match["chase_pct"] < 50:
+        elif "bat" in toss_dec and match["chase_pct"] >= 55:
             gate1_pass = True
-            g1_note = f"স্লো পিচে {toss_winner} আগে বোলিং নেওয়ায় ডিফেন্ডিং এজ তৈরি হয়েছে।"
+            g1_note = f"চেজিং-ফ্রেন্ডলি মাঠে ({match['chase_pct']}%) {toss_winner} আগে ব্যাটিং নেওয়ায় {fav_team} চেজিং এজ পেয়েছে।"
         else:
             gate1_pass = False
             g1_note = f"{toss_winner} টস জিতে {toss_dec.upper()} নেওয়ায় ম্যাচ ব্যালেন্সড হয়ে গেছে।"
@@ -156,7 +156,7 @@ def _format_numbered_points(items: list) -> str:
     return "\n".join(out)
 
 
-# ==================== ৬টি প্রিমিয়াম টেলিগ্রাম HTML অ্যালার্ট কার্ড ====================
+# ==================== ৭টি প্রিমিয়াম টেলিগ্রাম HTML অ্যালার্ট কার্ড ====================
 
 def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
     h_squad = "✅" if health.get("cricbuzz") else "⚠️"
@@ -306,7 +306,7 @@ def format_session_alert(m: dict, inn1: dict, weather: dict) -> str:
         )
 
     return (
-        f"⚡ <b><u>POWERPLAY REVIEW</u> (<code>{inn1['overs']} OV</code>)</b>\n"
+        f"⚡ <b><u>1ST INNINGS POWERPLAY REVIEW</u> (<code>{inn1['overs']} OV</code>)</b>\n"
         f"🏏 <b>{esc(bat_team)}:</b> <code>{inn1['runs']}/{inn1['wickets']}</code> <code>(CRR {crr})</code>\n\n"
         f"<b><u>REVISED 1ST INNINGS (20 OV)</u></b>\n"
         f"• <b>Final Total:</b> Expected <code>{low_p}–{high_p}</code> ➔ {call_txt}\n\n"
@@ -397,6 +397,66 @@ def format_innings_break(m: dict, inn1: dict, odds: dict, weather: dict) -> tupl
         f"Health: Weather ✅ | Squad ✅ | Odds {h_odds}"
     )
     return msg, break_update
+
+
+def format_second_innings_chase(m: dict, inn1: dict, inn2: dict, weather: dict) -> str:
+    """২য় ইনিংসের পাওয়ারপ্লে ও মিডল ওভারের লাইভ চেজ সেশন এবং রিভাইজড প্রোবাবিলিটি কার্ড।"""
+    target = inn1["runs"] + 1
+    runs_now = inn2["runs"]
+    wkts_now = inn2["wickets"]
+    overs_now = inn2["overs"]
+
+    whole_ov = int(overs_now)
+    balls_bowled = max(1, (whole_ov * 6) + round((overs_now - whole_ov) * 10))
+    balls_rem = max(1, 120 - balls_bowled)
+    runs_needed = max(0, target - runs_now)
+
+    crr = round((runs_now / balls_bowled) * 6.0, 2)
+    rrr = round((runs_needed / balls_rem) * 6.0, 2)
+
+    chasing_team = inn2["team"]
+    defending_team = inn1["team"]
+
+    # লাইভ চেজ প্রোবাবিলিটি হিসাব (CRR বনাম RRR + উইকেট হাতে থাকা + শিশির)
+    rate_edge = (crr - rrr) * 6.5
+    wkt_penalty = wkts_now * 5.2
+    dew_bonus = 4.0 if "High" in weather["dew_tag"] else 0.0
+    chase_prob = round(min(88.0, max(12.0, 56.0 + rate_edge - wkt_penalty + dew_bonus)), 1)
+    defend_prob = round(100.0 - chase_prob, 1)
+
+    if chase_prob >= 64.0:
+        session_call = f"✅ <b><u>CHASE FAVORED: {esc(chasing_team)}</u></b> (<code>{chase_prob}%</code>)"
+    elif defend_prob >= 64.0:
+        session_call = f"✅ <b><u>DEFEND FAVORED: {esc(defending_team)}</u></b> (<code>{defend_prob}%</code>)"
+    else:
+        session_call = f"⚖️ <b>TIGHT CHASE:</b> {esc(chasing_team)} <code>{chase_prob}%</code> vs {esc(defending_team)} <code>{defend_prob}%</code>"
+
+    if m.get("sniper_fired") and m.get("sniper_pick"):
+        pick = m["sniper_pick"]
+        pick_chasing = (pick.lower() in chasing_team.lower()) or (chasing_team.lower() in pick.lower())
+        live_pick_prob = chase_prob if pick_chasing else defend_prob
+        if live_pick_prob >= 55.0:
+            box_html = (
+                f"<blockquote>📈 <b><u>2ND-INNINGS SNIPER STATUS: ON TRACK ✅</u></b> — <i><b>{esc(pick)}</b> এখন <code>{live_pick_prob}%</code> উইন প্রোবাবিলিটিতে এগিয়ে আছে (CRR <code>{crr}</code> vs RRR <code>{rrr}</code>)।</i></blockquote>"
+            )
+        else:
+            box_html = (
+                f"<blockquote>⚠️ <b><u>2ND-INNINGS SNIPER ALERT ⚠️</u></b> — <i>চেজিং সমীকরণ চাপে পড়েছে (CRR <code>{crr}</code> vs RRR <code>{rrr}</code>); <b>{esc(pick)}</b>-এর উইন চান্স কমে <code>{live_pick_prob}%</code>।</i></blockquote>"
+            )
+    else:
+        box_html = (
+            f"<blockquote>📊 <b><u>LIVE CHASE PULSE</u>:</b> <i>{esc(chasing_team)}-এর জয়ের জন্য শেষ <code>{balls_rem}</code> বলে <code>{runs_needed}</code> রান দরকার (RRR <code>{rrr}</code>)।</i></blockquote>"
+        )
+
+    return (
+        f"🔥 <b><u>2ND INNINGS CHASE RADAR</u> (<code>{overs_now} OV</code>)</b>\n"
+        f"🏏 <b>{esc(chasing_team)}:</b> <code>{runs_now}/{wkts_now}</code> | Target: <code>{target}</code>\n"
+        f"📉 <b>Equation:</b> Need <code>{runs_needed}</code> off <code>{balls_rem}</code> balls <code>(CRR {crr} | RRR {rrr})</code>\n\n"
+        f"<b><u>2ND INNINGS LIVE READ</u></b>\n"
+        f"• <b>Momentum:</b> {session_call}\n"
+        f"• <b>Wickets in Hand:</b> <code>{10 - wkts_now}</code> wickets remaining\n\n"
+        f"{box_html}"
+    )
 
 
 def format_post_match_audit(m: dict, center: dict, ledger: dict) -> str:
