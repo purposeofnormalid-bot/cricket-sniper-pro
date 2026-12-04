@@ -85,7 +85,7 @@
       "status": "Match starts at Dec 04, 11:30 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
+      "post_toss_sent": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -95,11 +95,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
-      "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_pick": "RSA",
+      "sniper_odds": 1.17,
+      "sniper_prob": 74.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796382041,
+      "last_poll_ts": 1796382325,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_t1_odds": 6.0,
@@ -163,7 +163,7 @@
     "fired": 0,
     "wins": 0,
     "losses": 0,
-    "dropped": 1,
+    "dropped": 2,
     "net_units": 0.0
   }
 }
