@@ -54,7 +54,6 @@ def save_state(state: dict):
 
 
 def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
-    """ওপেনিং থেকে বর্তমান Match Winner Odds-এর আসল Steam/Drift (%) হিসাব করে।"""
     o1_open = m.get("open_t1_odds")
     o2_open = m.get("open_t2_odds")
     o1_now = curr_odds.get("t1_odds")
@@ -78,14 +77,14 @@ def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
         else:
             return (
                 f"{m['t1']} ({o1_open} ➔ {o1_now}, {np1}%) ও {m['t2']} ({o2_open} ➔ {o2_now}, {np2}%) "
-                f"ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
+                f"ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
             )
 
     if o1_now and o2_now:
         np1, np2, _ = devig_odds(o1_now, o2_now, curr_odds.get("draw_odds"))
         return f"প্রি-টস Match Winner Odds: {m['t1']} @ {o1_now} ({np1}%) vs {m['t2']} @ {o2_now} ({np2}%)।"
 
-    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
+    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
 
 
 def _max_window_seconds(fmt: str) -> int:
@@ -94,6 +93,15 @@ def _max_window_seconds(fmt: str) -> int:
     if fmt == "ODI":
         return 64800
     return 50400
+
+
+def _carry_over_limit_seconds(fmt: str) -> int:
+    """Strict carry-over limit so finished matches from yesterday never leak into today's schedule."""
+    if fmt == "TEST":
+        return 432000   # 5 days for multi-day Tests
+    if fmt == "ODI":
+        return 30600    # 8.5 hours for late-running ODIs
+    return 16200        # 4.5 hours for late-night T20 / Hundred
 
 
 def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
@@ -139,7 +147,7 @@ def run():
     state = load_state()
     state_changed = False
 
-    # ==================== ১. ডেইলি হাইব্রিড সিঙ্ক + Multi-Day Test Carry-Over ====================
+    # ==================== 1. DAILY SYNC & CLEAN DISPLAY FILTER ====================
     if state.get("daily_synced_date") != today_str:
         prev_date = state.get("daily_synced_date")
         prev_matches = state.get("matches", [])
@@ -150,13 +158,31 @@ def run():
                 for old_k in keys[:-30]:
                     del state["history"][old_k]
 
-        carry_over = [
-            old_m for old_m in prev_matches
-            if not old_m.get("post_match_sent")
-            and (now_ts - old_m.get("start_ts", 0)) <= _max_window_seconds(old_m.get("format", "T20"))
-        ]
+        carry_over = []
+        for old_m in prev_matches:
+            if old_m.get("post_match_sent"):
+                continue
+            fmt_old = old_m.get("format", "T20")
+            if 0 <= (now_ts - old_m.get("start_ts", 0)) <= _carry_over_limit_seconds(fmt_old):
+                old_m["live_badge"] = "LIVE"
+                carry_over.append(old_m)
 
         todays_matches, health = fetch_todays_matches()
+
+        # Show ONLY today's real fixtures + active multi-day Tests in the Daily Schedule card
+        display_ids = set()
+        display_matches = []
+        for cm in carry_over:
+            if cm.get("format") == "TEST" and cm["match_id"] not in display_ids:
+                display_matches.append(cm)
+                display_ids.add(cm["match_id"])
+        for tm in todays_matches:
+            if tm["match_id"] not in display_ids:
+                display_matches.append(tm)
+                display_ids.add(tm["match_id"])
+        display_matches.sort(key=lambda x: x["start_ts"])
+
+        # Keep late-night carry-over matches silently in state["matches"] to finish Post-Match review
         seen_ids = {m["match_id"] for m in carry_over}
         merged_matches = list(carry_over)
         for tm in todays_matches:
@@ -166,12 +192,12 @@ def run():
 
         state["daily_synced_date"] = today_str
         state["matches"] = merged_matches
-        radar_msg = format_midnight_radar(today_str, merged_matches, health)
+        radar_msg = format_midnight_radar(today_str, display_matches, health)
         send_telegram(radar_msg)
         state_changed = True
-        print(f"[Daily Sync] Synced {len(todays_matches)} new + {len(carry_over)} carry-over matches.")
+        print(f"[Daily Sync] Displayed {len(display_matches)} today matches ({len(carry_over)} background carry-over).")
 
-    # ==================== ২. ZERO-CREDIT LOCAL GATE ====================
+    # ==================== 2. ZERO-CREDIT LOCAL GATE ====================
     matches = state.get("matches", [])
     if not matches:
         if state_changed:
@@ -193,7 +219,7 @@ def run():
         print(f"[Zero-Credit Sleep] {now_bdt.strftime('%I:%M %p BDT')} — No match in active window. 0 API calls used.")
         return
 
-    # ==================== ৩. 4-FORMAT SNIPER EXECUTION ====================
+    # ==================== 3. 4-FORMAT SNIPER EXECUTION ====================
     for m in active_matches:
         fmt = m.get("format", "T20")
         is_test = (fmt == "TEST")
@@ -201,7 +227,7 @@ def run():
         toss_ts = m["toss_ts"]
         pre_toss_ts = m["pre_toss_ts"]
 
-        # ধাপ ১: PRE-TOSS
+        # Stage 1: PRE-TOSS
         if not m.get("pre_toss_sent"):
             if now_ts >= start_ts:
                 m["pre_toss_sent"] = True
@@ -265,7 +291,7 @@ def run():
         if is_finished and now_ts < start_ts and "abandon" not in status_low:
             is_finished = False
 
-        # চূড়ান্ত ধাপ: POST_MATCH
+        # Final Stage: POST_MATCH
         if is_finished or (now_ts >= start_ts + _max_window_seconds(fmt)):
             if not m.get("post_match_sent"):
                 print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_MATCH")
@@ -275,7 +301,7 @@ def run():
                     state_changed = True
             continue
 
-        # ধাপ ২: CONFIRMED TOSS
+        # Stage 2: CONFIRMED TOSS
         if not m.get("post_toss_sent"):
             toss_ready = bool(center.get("toss_winner")) or (len(innings) >= 1 and innings[0]["overs"] > 0)
             if not toss_ready:
@@ -320,7 +346,7 @@ def run():
                     state["ledger"]["dropped"] += 1
                 state_changed = True
 
-        # ==================== ব্রাঞ্চ A: TEST MATCH ROUTER ====================
+        # Branch A: TEST MATCH ROUTER
         if is_test:
             completed_inns = max(0, len(innings) - 1)
             if completed_inns > int(m.get("test_innings_notified", 0)):
@@ -341,7 +367,7 @@ def run():
                     state_changed = True
             continue
 
-        # ==================== ব্রাঞ্চ B: ODI ROUTER (50 OVERS) ====================
+        # Branch B: ODI ROUTER (50 OVERS)
         if fmt == "ODI":
             if m.get("post_toss_sent") and not m.get("session_sent") and len(innings) >= 1:
                 inn1 = innings[0]
@@ -403,7 +429,7 @@ def run():
                         state_changed = True
             continue
 
-        # ==================== ব্রাঞ্চ C: T20 & THE HUNDRED ROUTER ====================
+        # Branch C: T20 & THE HUNDRED ROUTER
         if m.get("post_toss_sent") and not m.get("session_sent") and len(innings) >= 1:
             inn1 = innings[0]
             pp_min = 4.0 if fmt == "HUNDRED" else 4.5
