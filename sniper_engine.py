@@ -408,7 +408,7 @@ def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
         lines.append(
             f"<b>{idx}. {esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> {status_pill}\n"
             f"🏆 <i>{esc(m['series'])}</i> <code>({_fmt_badge(m['format'])} • {esc(m['category'])})</code>\n"
-            f"🏟️ <i>{esc(m['venue'])}</i> • Par: <code>{m['par_score']}</code>\n"
+                        f"🏟️ <i>{esc(m['venue'])}</i>\n"
             f"⏰ Pre-Toss: <code>{m['pre_toss_bdt']}</code> | Toss: <code>{m['toss_bdt']}</code> | Match: <code>{m['start_bdt']} BDT</code>\n"
         )
 
