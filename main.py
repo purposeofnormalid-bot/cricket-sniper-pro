@@ -11,7 +11,7 @@ from data_fetchers import (
 )
 from ai_analyst import analyze_match_with_ai
 from sniper_engine import (
-    evaluate_three_gates, send_telegram,
+    devig_odds, evaluate_three_gates, send_telegram,
     format_midnight_radar, format_pre_toss_blueprint,
     format_post_toss_verdict, format_session_alert,
     format_innings_break, format_second_innings_chase,
@@ -54,42 +54,49 @@ def save_state(state: dict):
 
 
 def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
+    """ওপেনিং থেকে বর্তমান Match Winner Odds-এর আসল Steam/Drift (%) হিসাব করে।"""
     o1_open = m.get("open_t1_odds")
     o2_open = m.get("open_t2_odds")
     o1_now = curr_odds.get("t1_odds")
     o2_now = curr_odds.get("t2_odds")
 
     if o1_open and o2_open and o1_now and o2_now:
-        diff1 = round(o1_now - o1_open, 2)
-        if diff1 <= -0.04:
+        op1, op2, _ = devig_odds(o1_open, o2_open, m.get("open_draw_odds"))
+        np1, np2, _ = devig_odds(o1_now, o2_now, curr_odds.get("draw_odds"))
+        shift1 = round(np1 - op1, 1)
+        if shift1 >= 2.0:
             return (
-                f"{m['t1']} ওপেনিং অডস {o1_open} থেকে কমে {o1_now} হয়েছে 🔥 STEAM (স্মার্ট মানি প্রি-টসে {m['t1']}-এ ঢুকছে), "
-                f"অন্যদিকে {m['t2']} {o2_open} থেকে বেড়ে {o2_now} 📉 DRIFT।"
+                f"{m['t1']} অডস {o1_open} ➔ {o1_now} (🔥 +{shift1}% Steam — স্মার্ট মানি {m['t1']}-এ ঢুকছে), "
+                f"অন্যদিকে {m['t2']} {o2_open} ➔ {o2_now} (📉 -{shift1}% Drift)।"
             )
-        elif diff1 >= 0.04:
+        elif shift1 <= -2.0:
+            s2 = abs(shift1)
             return (
-                f"{m['t2']} ওপেনিং অডস {o2_open} থেকে কমে {o2_now} হয়েছে 🔥 STEAM (স্মার্ট মানি প্রি-টসে {m['t2']}-এ ঢুকছে), "
-                f"অন্যদিকে {m['t1']} {o1_open} থেকে বেড়ে {o1_now} 📉 DRIFT।"
+                f"{m['t2']} অডস {o2_open} ➔ {o2_now} (🔥 +{s2}% Steam — স্মার্ট মানি {m['t2']}-এ ঢুকছে), "
+                f"অন্যদিকে {m['t1']} {o1_open} ➔ {o1_now} (📉 -{s2}% Drift)।"
             )
         else:
-            return f"{m['t1']} ({o1_open} ➔ {o1_now}) ও {m['t2']} ({o2_open} ➔ {o2_now}) ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
+            return (
+                f"{m['t1']} ({o1_open} ➔ {o1_now}, {np1}%) ও {m['t2']} ({o2_open} ➔ {o2_now}, {np2}%) "
+                f"ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
+            )
 
     if o1_now and o2_now:
-        return f"বর্তমান প্রি-টস মার্কেট অডস {m['t1']} @ {o1_now} vs {m['t2']} @ {o2_now}; টসের পর লাইভ মুভমেন্ট লক হবে।"
+        np1, np2, _ = devig_odds(o1_now, o2_now, curr_odds.get("draw_odds"))
+        return f"প্রি-টস Match Winner Odds: {m['t1']} @ {o1_now} ({np1}%) vs {m['t2']} @ {o2_now} ({np2}%)।"
 
-    return f"{m['t1']} বনাম {m['t2']} ওপেনিং লাইন স্থিতিশীল; টসের পর এক্সচেঞ্জ অডস ভেরিফাই করা হবে।"
+    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
 
 
 def _max_window_seconds(fmt: str) -> int:
     if fmt == "TEST":
-        return 475200   # ৫.৫ দিন
+        return 475200
     if fmt == "ODI":
-        return 64800    # ১৮ ঘণ্টা
-    return 50400        # ১৪ ঘণ্টা (T20 ও The Hundred)
+        return 64800
+    return 50400
 
 
 def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
-    """ফরম্যাট অনুযায়ী স্মার্ট কুলডাউন: T20/Hundred ৮-৯ মিনিট, ODI ১৫-১৮ মিনিট, Test ৩৫ মিনিট।"""
     if not m.get("post_toss_sent"):
         return False
 
@@ -99,7 +106,7 @@ def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
     last_ov = float(m.get("last_overs", 0.0))
 
     if fmt == "TEST":
-        return elapsed < 2100  # টেস্ট চলাকালীন ৩৫ মিনিট কুলডাউন
+        return elapsed < 2100
 
     if fmt == "ODI":
         if not m.get("session_sent") and inn_cnt == 1 and 0.1 <= last_ov < 7.0 and elapsed < 900:
@@ -114,7 +121,6 @@ def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
             return True
         return False
 
-    # T20 ও The Hundred
     if not m.get("session_sent") and inn_cnt == 1 and 0.1 <= last_ov < 3.5 and elapsed < 480:
         return True
     if m.get("session_sent") and not m.get("innings_sent") and inn_cnt == 1 and last_ov < 16.5 and elapsed < 540:
@@ -195,7 +201,7 @@ def run():
         toss_ts = m["toss_ts"]
         pre_toss_ts = m["pre_toss_ts"]
 
-        # ধাপ ১: PRE-TOSS (ম্যাচ শুরু হয়ে গেলে পুরনো Pre-Toss স্কিপ করবে)
+        # ধাপ ১: PRE-TOSS
         if not m.get("pre_toss_sent"):
             if now_ts >= start_ts:
                 m["pre_toss_sent"] = True
@@ -208,8 +214,14 @@ def run():
                     m["pre_toss_t1_odds"] = odds_now["t1_odds"]
                     m["pre_toss_t2_odds"] = odds_now["t2_odds"]
                     m["pre_toss_draw_odds"] = odds_now.get("draw_odds")
+                    if not m.get("open_t1_odds"):
+                        m["open_t1_odds"] = odds_now["t1_odds"]
+                        m["open_t2_odds"] = odds_now["t2_odds"]
+                        m["open_draw_odds"] = odds_now.get("draw_odds")
                 flow_str = build_market_flow_summary(m, odds_now)
                 ai_data = analyze_match_with_ai(m, weather, stage="PRE_TOSS", market_flow_str=flow_str)
+                m["pre_toss_fav"] = ai_data["favored_team"]
+                m["pre_toss_prob"] = ai_data["base_win_prob"]
                 msg = format_pre_toss_blueprint(m, weather, ai_data)
                 if send_telegram(msg):
                     m["pre_toss_sent"] = True
@@ -250,11 +262,10 @@ def run():
             for k in ["complete", "won by", "tied", "no result", "abandoned", "match drawn"]
         )
 
-        # ম্যাচ শুরুর আগেই ভুলেও Post-Match পাঠাবে না (কেবল Abandoned হলে বাদে)
         if is_finished and now_ts < start_ts and "abandon" not in status_low:
             is_finished = False
 
-        # চূড়ান্ত ধাপ: POST_MATCH
+        # চূড়ান্ত ধাপ: POST_MATCH
         if is_finished or (now_ts >= start_ts + _max_window_seconds(fmt)):
             if not m.get("post_match_sent"):
                 print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_MATCH")
@@ -264,7 +275,7 @@ def run():
                     state_changed = True
             continue
 
-        # ধাপ ২: CONFIRMED TOSS (সব ফরম্যাটের জন্য)
+        # ধাপ ২: CONFIRMED TOSS
         if not m.get("post_toss_sent"):
             toss_ready = bool(center.get("toss_winner")) or (len(innings) >= 1 and innings[0]["overs"] > 0)
             if not toss_ready:
@@ -273,7 +284,6 @@ def run():
 
             print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_TOSS")
             weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=is_test)
-            ai_data = analyze_match_with_ai(m, weather, center=center, stage="POST_TOSS")
             odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True, expected_start_ts=start_ts)
 
             if not odds_data.get("odds_available"):
@@ -289,6 +299,12 @@ def run():
                         "draw_odds": bk_dr
                     })
 
+            flow_str = build_market_flow_summary(m, odds_data)
+            ai_data = analyze_match_with_ai(m, weather, center=center, stage="POST_TOSS", market_flow_str=flow_str)
+            if not m.get("pre_toss_fav"):
+                m["pre_toss_fav"] = ai_data["favored_team"]
+                m["pre_toss_prob"] = ai_data["base_win_prob"]
+
             gate = evaluate_three_gates(m, center, ai_data, odds_data, weather)
             msg = format_post_toss_verdict(m, center, gate, odds_data, ai_data, weather)
             if send_telegram(msg):
@@ -300,13 +316,12 @@ def run():
                 m["sniper_units"] = gate["units"]
                 if gate["fired"]:
                     state["ledger"]["fired"] += 1
-                else:
+                elif gate.get("tier") == "DROP":
                     state["ledger"]["dropped"] += 1
                 state_changed = True
 
         # ==================== ব্রাঞ্চ A: TEST MATCH ROUTER ====================
         if is_test:
-            # ১. নতুন ইনিংস শুরু হলে আগের ইনিংসের Lead Update পাঠানো
             completed_inns = max(0, len(innings) - 1)
             if completed_inns > int(m.get("test_innings_notified", 0)):
                 weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=True)
@@ -318,7 +333,6 @@ def run():
                         m["test_4th_target_sent"] = True
                     state_changed = True
 
-            # ২. প্রতিদিন শেষে Stumps Review
             if "stumps" in status_low and m.get("test_last_stumps_date") != today_str:
                 weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=True)
                 msg = format_test_update(m, center, weather, f"STUMPS REVIEW ({today_str})")
