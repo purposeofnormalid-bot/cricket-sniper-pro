@@ -3,15 +3,21 @@ import os
 # GitHub Secrets থেকে অটোমেটিক লোড হবে
 RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
 CRICAPI_KEY = os.getenv("CRICAPI_KEY", "").strip()
+CRICAPI_KEY_2 = os.getenv("CRICAPI_KEY_2", "").strip()
+CRICAPI_KEY_3 = os.getenv("CRICAPI_KEY_3", "").strip()
+
+# অটো-রোটেশন পুল (যে কয়টি কী সেট করা আছে সেগুলোই সিরিয়াল অনুযায়ী ঘুরবে)
+CRICAPI_KEYS = list(dict.fromkeys(k for k in [CRICAPI_KEY, CRICAPI_KEY_2, CRICAPI_KEY_3] if k))
+
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
-# Active RapidAPI Host (ডেড CricLine বাদ দেওয়া হয়েছে)
+# Active RapidAPI Host
 CRICBUZZ_HOST = "cricbuzz-cricket.p.rapidapi.com"
 
-# Gemini 3.0 মডেল সেটআপ (ভবিষ্যতে বদলালে ai_analyst নিজেই নতুন মডেল খুঁজে নেবে)
+# Gemini 3.0 মডেল সেটআপ
 GEMINI_PRIMARY_MODEL = "gemini-3.0-flash"
 GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
 
@@ -19,14 +25,14 @@ GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
 LOCAL_TZ = "Asia/Dhaka"
 
 # Men's vs Women's টস ও প্রি-টস টাইমিং (মিনিটে)
-PRE_TOSS_LEAD_MINS = 20         # টসের ঠিক ২০ মিনিট আগে Pre-Toss Gameplan যাবে
-MENS_TOSS_BEFORE_START = 30     # Men's টস: ম্যাচ শুরুর ৩০ মিনিট আগে
-WOMENS_TOSS_BEFORE_START = 45   # Women's / WBBL টস: ম্যাচ শুরুর ৪৫ মিনিট আগে
+PRE_TOSS_LEAD_MINS = 20
+MENS_TOSS_BEFORE_START = 30
+WOMENS_TOSS_BEFORE_START = 45
 
-# ছোট Associate ম্যাচ (Bhutan, Maldives ইত্যাদি) বন্ধ রাখা হলো; চাইলে True করে চালু করা যাবে
+# ছোট Associate ম্যাচ বন্ধ রাখা হলো; চাইলে True করা যাবে
 INCLUDE_ASSOCIATE_INTL = False
 
-# মেজর ফ্র্যাঞ্চাইজি লিগ Whitelist (The Hundred Men's ও Women's সহ)
+# মেজর ফ্র্যাঞ্চাইজি লিগ Whitelist
 MAJOR_LEAGUE_KEYWORDS = [
     "indian premier league", "ipl",
     "women's premier league", "womens premier league", "wpl",
@@ -42,7 +48,7 @@ MAJOR_LEAGUE_KEYWORDS = [
     "super smash"
 ]
 
-# মেজর ফ্র্যাঞ্চাইজি টিম লিস্ট (The Hundred টিমসহ)
+# মেজর ফ্র্যাঞ্চাইজি টিম লিস্ট
 MAJOR_FRANCHISE_TEAMS = [
     "knight riders", "gulf giants", "desert vipers", "sharjah warriorz",
     "sharjah warriors", "mi emirates", "dubai capitals",
@@ -61,7 +67,7 @@ MAJOR_FRANCHISE_TEAMS = [
     "manchester originals", "northern superchargers", "birmingham phoenix", "welsh fire"
 ]
 
-# লোকাল / ডোমেস্টিক / U19 / ক্লাব / T10 ব্লক লিস্ট (International, A-Tours, Test, ODI, T20, Hundred চালু)
+# লোকাল / ডোমেস্টিক / U19 / ক্লাব / T10 ব্লক লিস্ট
 BLOCKED_KEYWORDS = [
     "syed mushtaq", "softball", "ranji", "vijay hazare", "deodhar",
     "duleep", "irani", "sheffield", "county", "csa 4-day", "quaid-e-azam",
@@ -70,7 +76,7 @@ BLOCKED_KEYWORDS = [
 ]
 
 # 3-Gate Sniper Thresholds
-MIN_MODEL_PROB = 62.0           # স্নাইপার ফায়ার হতে ন্যূনতম ৬২% উইন চান্স
-MIN_VALUE_EDGE = 4.5            # মার্কেট অডসের চেয়ে অন্তত +৪.৫% ভ্যালু এজ
-SESSION_PROB_CAP = 78.0         # সেশন কনফিডেন্স সর্বোচ্চ ৭৮%-এ লক
+MIN_MODEL_PROB = 62.0
+MIN_VALUE_EDGE = 4.5
+SESSION_PROB_CAP = 78.0
 STATE_FILE = "state.json"
