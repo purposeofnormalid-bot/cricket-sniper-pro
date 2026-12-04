@@ -1,12 +1,12 @@
 import os
 
-# GitHub Secrets থেকে অটোমেটিক লোড হবে
+# Loaded automatically from GitHub Secrets
 RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
 CRICAPI_KEY = os.getenv("CRICAPI_KEY", "").strip()
 CRICAPI_KEY_2 = os.getenv("CRICAPI_KEY_2", "").strip()
 CRICAPI_KEY_3 = os.getenv("CRICAPI_KEY_3", "").strip()
 
-# অটো-রোটেশন পুল (যে কয়টি কী সেট করা আছে সেগুলোই সিরিয়াল অনুযায়ী ঘুরবে)
+# Auto-rotation pool for CricAPI keys
 CRICAPI_KEYS = list(dict.fromkeys(k for k in [CRICAPI_KEY, CRICAPI_KEY_2, CRICAPI_KEY_3] if k))
 
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
@@ -17,22 +17,22 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 # Active RapidAPI Host
 CRICBUZZ_HOST = "cricbuzz-cricket.p.rapidapi.com"
 
-# Gemini 3.0 মডেল সেটআপ
+# Gemini Model Config
 GEMINI_PRIMARY_MODEL = "gemini-3.0-flash"
 GEMINI_FALLBACK_MODEL = "gemini-2.5-flash"
 
-# টাইমজোন (BDT = UTC+6)
+# Timezone (BDT = UTC+6)
 LOCAL_TZ = "Asia/Dhaka"
 
-# Men's vs Women's টস ও প্রি-টস টাইমিং (মিনিটে)
+# Men's vs Women's Toss & Pre-Toss Lead Times (minutes)
 PRE_TOSS_LEAD_MINS = 20
 MENS_TOSS_BEFORE_START = 30
 WOMENS_TOSS_BEFORE_START = 45
 
-# ছোট Associate ম্যাচ বন্ধ রাখা হলো; চাইলে True করা যাবে
+# Associate Internationals Disabled by Default
 INCLUDE_ASSOCIATE_INTL = False
 
-# মেজর ফ্র্যাঞ্চাইজি লিগ Whitelist
+# Major Franchise League Whitelist
 MAJOR_LEAGUE_KEYWORDS = [
     "indian premier league", "ipl",
     "women's premier league", "womens premier league", "wpl",
@@ -48,29 +48,34 @@ MAJOR_LEAGUE_KEYWORDS = [
     "super smash"
 ]
 
-# মেজর ফ্র্যাঞ্চাইজি টিম লিস্ট
+# Exact Full Franchise Names (no single generic words like 'thunder' or 'titans')
 MAJOR_FRANCHISE_TEAMS = [
-    "knight riders", "gulf giants", "desert vipers", "sharjah warriorz",
-    "sharjah warriors", "mi emirates", "dubai capitals",
-    "scorchers", "brisbane heat", "sixers", "thunder", "melbourne stars",
-    "renegades", "strikers", "hurricanes",
-    "super kings", "mumbai indians", "royal challengers", "sunrisers",
+    "kolkata knight riders", "abu dhabi knight riders", "trinbago knight riders",
+    "gulf giants", "desert vipers", "sharjah warriorz", "sharjah warriors",
+    "mi emirates", "dubai capitals",
+    "perth scorchers", "brisbane heat", "sydney sixers", "sydney thunder",
+    "melbourne stars", "melbourne renegades", "adelaide strikers", "hobart hurricanes",
+    "chennai super kings", "mumbai indians", "royal challengers", "sunrisers hyderabad",
     "delhi capitals", "rajasthan royals", "gujarat titans", "lucknow super giants",
-    "punjab kings", "up warriorz",
+    "punjab kings", "up warriorz", "gujarat giants",
     "lahore qalandars", "karachi kings", "peshawar zalmi", "quetta gladiators",
     "multan sultans", "islamabad united",
-    "trinbago", "guyana amazon", "barbados royals", "st kitts", "saint lucia", "antigua",
-    "fortune barishal", "comilla", "rangpur riders", "sylhet", "dhaka", "khulna", "chittagong", "durbar",
-    "paarl royals", "pretoria capitals", "durban's super giants", "joburg super kings", "mi cape town",
-    "jaffna kings", "colombo strikers", "galle marvels", "kandy", "dambulla",
+    "guyana amazon warriors", "barbados royals", "st kitts and nevis patriots",
+    "saint lucia kings", "antigua & barbuda falcons",
+    "fortune barishal", "comilla victorians", "rangpur riders", "sylhet strikers",
+    "dhaka capitals", "khulna tigers", "chittagong kings", "durbar rajshahi",
+    "paarl royals", "pretoria capitals", "durban's super giants", "joburg super kings",
+    "mi cape town", "sunrisers eastern cape",
+    "jaffna kings", "colombo strikers", "galle marvels", "kandy falcons", "dambulla sixers",
     "oval invincibles", "trent rockets", "southern brave", "london spirit",
     "manchester originals", "northern superchargers", "birmingham phoenix", "welsh fire"
 ]
 
-# লোকাল / ডোমেস্টিক / U19 / ক্লাব / T10 ব্লক লিস্ট
+# Blocked Local / Domestic / Club / T10 / 90-Ball Keywords
 BLOCKED_KEYWORDS = [
     "syed mushtaq", "softball", "ranji", "vijay hazare", "deodhar",
     "duleep", "irani", "sheffield", "county", "csa 4-day", "quaid-e-azam",
+    "super 90", "super90", "pro50", "gelephu", "ncl ",
     "u19", "under 19", "under-19", "warm-up", "practice",
     "ecs ", "t10", "club ", "district", "academy", "premier division"
 ]
