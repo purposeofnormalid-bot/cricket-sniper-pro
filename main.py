@@ -96,20 +96,21 @@ def _max_window_seconds(fmt: str) -> int:
 
 
 def _carry_over_limit_seconds(fmt: str) -> int:
-    """Strict carry-over limit so finished matches from yesterday never leak into today's schedule."""
     if fmt == "TEST":
-        return 432000   # 5 days for multi-day Tests
+        return 432000
     if fmt == "ODI":
-        return 30600    # 8.5 hours for late-running ODIs
-    return 16200        # 4.5 hours for late-night T20 / Hundred
+        return 30600
+    return 16200
 
 
 def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
+    elapsed = now_ts - int(m.get("last_poll_ts", 0))
     if not m.get("post_toss_sent"):
+        if m.get("time_tba") and elapsed < 1800:
+            return True
         return False
 
     fmt = m.get("format", "T20")
-    elapsed = now_ts - int(m.get("last_poll_ts", 0))
     inn_cnt = int(m.get("last_inn_count", 0))
     last_ov = float(m.get("last_overs", 0.0))
 
@@ -169,7 +170,6 @@ def run():
 
         todays_matches, health = fetch_todays_matches()
 
-        # Show ONLY today's real fixtures + active multi-day Tests in the Daily Schedule card
         display_ids = set()
         display_matches = []
         for cm in carry_over:
@@ -182,7 +182,6 @@ def run():
                 display_ids.add(tm["match_id"])
         display_matches.sort(key=lambda x: x["start_ts"])
 
-        # Keep late-night carry-over matches silently in state["matches"] to finish Post-Match review
         seen_ids = {m["match_id"] for m in carry_over}
         merged_matches = list(carry_over)
         for tm in todays_matches:
@@ -229,7 +228,7 @@ def run():
 
         # Stage 1: PRE-TOSS
         if not m.get("pre_toss_sent"):
-            if now_ts >= start_ts:
+            if m.get("time_tba") or now_ts >= start_ts:
                 m["pre_toss_sent"] = True
                 state_changed = True
             elif pre_toss_ts <= now_ts < start_ts:
