@@ -35,7 +35,7 @@
       "state": "In Progress",
       "pre_toss_sent": true,
       "post_toss_sent": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -48,9 +48,9 @@
       "sniper_odds": null,
       "sniper_prob": 58.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796373327,
+      "last_poll_ts": 1796374228,
       "last_inn_count": 1,
-      "last_overs": 5.0
+      "last_overs": 9.0
     },
     {
       "match_id": "a9875084-e8fb-4a1c-9eb4-bba9c72ad73c",
