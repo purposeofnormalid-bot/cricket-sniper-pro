@@ -159,7 +159,7 @@ def _has_active_cricapi_key() -> bool:
 
 
 def _cricapi_get(endpoint: str, params: dict = None) -> dict:
-    """মাল্টি-কী অটো-রোটেশন: Key#1 লিমিট (৯৮+ বা Blocked) খেলেই একই রানে Key#2/Key#3-এ সুইচ করে।"""
+    """Multi-key auto-rotation: switches immediately on 98+ hits or quota block."""
     global _ACTIVE_CRICAPI_IDX
     if not CRICAPI_KEYS or not _has_active_cricapi_key():
         return {}
@@ -329,9 +329,71 @@ def _parse_cricapi_ts(cm: dict) -> int:
     return 0
 
 
+def _is_placeholder_utc_midnight(ts: int) -> bool:
+    """Detects CricAPI 00:00:00 UTC placeholder timestamps (06:00 AM BDT)."""
+    return bool(ts and (ts % 86400) == 0)
+
+
+def _find_odds_commence_ts(events: list, t1_full: str, t2_full: str, ref_ts: int) -> int:
+    """Gets exact bookmaker kick-off time from The Odds API within ±18 hours."""
+    for ev in events:
+        home = ev.get("home_team") or ""
+        away = ev.get("away_team") or ""
+        t1_ok = _team_matches(t1_full, home) or _team_matches(t1_full, away)
+        t2_ok = _team_matches(t2_full, home) or _team_matches(t2_full, away)
+        if not (t1_ok and t2_ok):
+            continue
+        ct = ev.get("commence_time")
+        if ct:
+            try:
+                ev_ts = int(datetime.fromisoformat(ct.replace("Z", "+00:00")).timestamp())
+                if not ref_ts or abs(ev_ts - ref_ts) <= 64800:
+                    return ev_ts
+            except Exception:
+                pass
+    return 0
+
+
+def _resolve_exact_start_ts(
+    raw_ts: int,
+    cid: str,
+    t1_full: str,
+    t2_full: str,
+    cricscore_by_id: dict,
+    opening_events: list
+) -> int:
+    """Replaces CricAPI 00:00:00 UTC placeholder or shifted times using Odds API / cricScore / match_info."""
+    # 1. Exact bookmaker start time from The Odds API (highest accuracy, 0 extra hits)
+    odds_ts = _find_odds_commence_ts(opening_events, t1_full, t2_full, raw_ts)
+    if odds_ts:
+        if _is_placeholder_utc_midnight(raw_ts) or abs(odds_ts - raw_ts) >= 900:
+            print(f"[Time Fix] {t1_full} vs {t2_full}: Synced exact start time from Odds API.")
+            return odds_ts
+
+    # 2. If CricAPI gave 00:00:00 UTC placeholder, check cricScore (0 extra hits)
+    if _is_placeholder_utc_midnight(raw_ts) and cid and cid in cricscore_by_id:
+        cs_ts = _parse_cricapi_ts(cricscore_by_id[cid])
+        if cs_ts and not _is_placeholder_utc_midnight(cs_ts):
+            print(f"[Time Fix] {t1_full} vs {t2_full}: Synced exact start time from cricScore.")
+            return cs_ts
+
+    # 3. Last resort for 00:00:00 placeholder: check match_info
+    if _is_placeholder_utc_midnight(raw_ts) and cid and _has_active_cricapi_key():
+        mi = (_cricapi_get("match_info", {"id": cid}) or {}).get("data") or {}
+        mi_ts = _parse_cricapi_ts(mi)
+        if mi_ts and not _is_placeholder_utc_midnight(mi_ts):
+            print(f"[Time Fix] {t1_full} vs {t2_full}: Synced exact start time from match_info.")
+            return mi_ts
+
+    return raw_ts
+
+
 def _is_same_match_window(cand_ts: int, expected_ts: int, fmt: str) -> bool:
     if not cand_ts or not expected_ts:
         return False
+    # Allow ±18h if CricAPI feed still reports 00:00:00 UTC placeholder on live list
+    if _is_placeholder_utc_midnight(cand_ts):
+        return abs(cand_ts - expected_ts) <= 64800
     max_diff = 86400 if fmt == "TEST" else 14400
     return abs(cand_ts - expected_ts) <= max_diff
 
@@ -503,12 +565,14 @@ def fetch_todays_matches() -> tuple[list, dict]:
     cricapi_by_id = {}
     cricapi_by_pair_list = {}
     cricscore_items = []
+    cricscore_by_id = {}
 
     if _has_active_cricapi_key():
         cur_list = _get_cricapi_current_matches(force_refresh=True)
         p0_list = (_cricapi_get("matches", {"offset": 0}) or {}).get("data") or []
         p25_list = (_cricapi_get("matches", {"offset": 25}) or {}).get("data") or []
         cricscore_items = _get_cricapi_cricscore(force_refresh=True)
+        cricscore_by_id = {str(cs.get("id")): cs for cs in cricscore_items if cs.get("id")}
 
         if cur_list or p0_list or cricscore_items:
             cricapi_ok = True
@@ -599,14 +663,18 @@ def fetch_todays_matches() -> tuple[list, dict]:
             continue
 
         pk = _pair_key(t1_full, t2_full, fmt)
+        linked_ca = _find_matching_cricapi_by_time(cricapi_by_pair_list.get(pk, []), start_ts, fmt)
+        cid = str(linked_ca.get("id") or "")
+
+        start_ts = _resolve_exact_start_ts(start_ts, cid, t1_full, t2_full, cricscore_by_id, opening_events)
+        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
+            continue
+
         date_key = pk + (datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT).strftime("%Y-%m-%d"),)
         if date_key in seen_match_keys:
             continue
         seen_ids.add(mid)
         seen_match_keys.add(date_key)
-
-        linked_ca = _find_matching_cricapi_by_time(cricapi_by_pair_list.get(pk, []), start_ts, fmt)
-        cid = str(linked_ca.get("id") or "")
 
         venue_raw = f"{info.get('venueInfo', {}).get('ground', '')} {info.get('venueInfo', {}).get('city', '')}".strip()
         if not venue_raw and linked_ca.get("venue"):
@@ -640,6 +708,10 @@ def fetch_todays_matches() -> tuple[list, dict]:
         if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
             continue
         if not is_allowed_tier1_match(name_txt, "", "", "", t1_full, t2_full):
+            continue
+
+        start_ts = _resolve_exact_start_ts(start_ts, cid, t1_full, t2_full, cricscore_by_id, opening_events)
+        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
             continue
 
         pk = _pair_key(t1_full, t2_full, fmt)
@@ -686,6 +758,10 @@ def fetch_todays_matches() -> tuple[list, dict]:
         if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
             continue
         if not is_allowed_tier1_match(series_name, "", "", "", t1_full, t2_full):
+            continue
+
+        start_ts = _resolve_exact_start_ts(start_ts, cid, t1_full, t2_full, cricscore_by_id, opening_events)
+        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
             continue
 
         pk = _pair_key(t1_full, t2_full, fmt)
@@ -784,7 +860,6 @@ def fetch_match_center(
     expected_start_ts: int = 0,
     expected_format: str = "T20"
 ) -> dict:
-    """হিট-সেভিং হাইব্রিড সেন্টার: টসের পর ম্যাচ শুরুর আগে ০ বাড়তি হিট + ৩-কী অটো-রোটেশন।"""
     now_ts = int(time.time())
     toss_winner = ""
     toss_decision = ""
@@ -795,7 +870,6 @@ def fetch_match_center(
     xi_team2 = []
     match_ended = False
 
-    # টস কনফার্ম হয়ে যাওয়ার পর ম্যাচ শুরু হওয়ার আগ পর্যন্ত অযথা কোনো API কল করবে না
     if not need_xi and expected_start_ts and now_ts < (expected_start_ts + 240):
         return {
             "toss_winner": "",
@@ -809,7 +883,6 @@ def fetch_match_center(
             "squad_ready": False
         }
 
-    # ১. CricAPI currentMatches (সব ম্যাচের জন্য সাইকেলে মাত্র ১ হিট)
     ca_match = None
     if _has_active_cricapi_key():
         cur_matches = _get_cricapi_current_matches()
@@ -838,7 +911,6 @@ def fetch_match_center(
         innings_data = _parse_cricapi_innings(ca_match, t1, t2, t1_full, t2_full)
         toss_winner, toss_decision = _extract_toss_from_status(status)
 
-    # ২. cricScore ব্যাকআপ (যদি currentMatches-এ না থাকে)
     if not ca_match and _has_active_cricapi_key():
         for cs in _get_cricapi_cricscore():
             matched = False
@@ -863,7 +935,6 @@ def fetch_match_center(
                 toss_winner, toss_decision = _extract_toss_from_status(status)
                 break
 
-    # ৩. match_info শুধু তখনই কল করবে যখন (ক) টস দরকার কিন্তু স্ট্যাটাসে নেই অথবা (খ) খেলা শুরু হওয়ার পরও কোনো স্কোর আসেনি
     need_match_info = (
         (need_xi and not toss_winner)
         or (not innings_data and (expected_start_ts == 0 or now_ts >= expected_start_ts + 300))
@@ -883,7 +954,6 @@ def fetch_match_center(
                     match_ended = True
                     state = "Complete"
 
-    # ৪. Cricbuzz (Playing XI বা CricAPI-তে ডেটা না পেলে)
     effective_cb_id = cb_id or (match_id if str(match_id).isdigit() else "")
     need_cricbuzz = bool(effective_cb_id) and (not _RAPID_BLOCKED) and (need_xi or not innings_data)
 
