@@ -48,7 +48,7 @@
       "sniper_odds": null,
       "sniper_prob": 58.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796388326,
+      "last_poll_ts": 1796388628,
       "last_inn_count": 1,
       "last_overs": 49.4
     },
@@ -99,9 +99,9 @@
       "sniper_odds": 1.17,
       "sniper_prob": 74.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796387997,
+      "last_poll_ts": 1796388628,
       "last_inn_count": 1,
-      "last_overs": 8.2,
+      "last_overs": 10.5,
       "pre_toss_t1_odds": 6.0,
       "pre_toss_t2_odds": 1.12,
       "pre_toss_draw_odds": null
