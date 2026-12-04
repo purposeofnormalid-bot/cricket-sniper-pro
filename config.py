@@ -85,3 +85,8 @@ MIN_MODEL_PROB = 62.0
 MIN_VALUE_EDGE = 4.5
 SESSION_PROB_CAP = 78.0
 STATE_FILE = "state.json"
+
+# CricAPI-তে 06:00 AM প্লেসহোল্ডার এলে ম্যানুয়াল সঠিক সময় (BDT ২৪-ঘণ্টা ফরম্যাট)
+MANUAL_TIME_OVERRIDES = {
+    "perth scorchers": "2026-12-05 14:20",
+}
