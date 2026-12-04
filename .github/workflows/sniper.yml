@@ -32,6 +32,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CRICAPI_KEY: ${{ secrets.CRICAPI_KEY }}
+          CRICAPI_KEY_2: ${{ secrets.CRICAPI_KEY_2 }}
+          CRICAPI_KEY_3: ${{ secrets.CRICAPI_KEY_3 }}
         run: python main.py
 
       - name: Save State Ledger
