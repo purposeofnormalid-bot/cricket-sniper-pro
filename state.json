@@ -31,7 +31,7 @@
       "open_t2_odds": 2.05,
       "status": "Match starts at Dec 04, 08:00 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "innings_sent": false,
@@ -44,7 +44,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_t1_odds": 2.55,
+      "pre_toss_t2_odds": 2.05
     },
     {
       "match_id": "a9875084-e8fb-4a1c-9eb4-bba9c72ad73c",
