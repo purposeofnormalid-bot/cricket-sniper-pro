@@ -8,7 +8,6 @@ _DISCOVERED_MODELS_CACHE = None
 
 
 def _extract_json_block(text: str) -> dict:
-    """টেক্সটের আগে-পরে বাড়তি লেখা বা একাধিক ব্র্যাকেট থাকলেও আসল JSON অবজেক্টটা নির্ভুলভাবে বের করে।"""
     if not text:
         return {}
     cleaned = re.sub(r"```(?:json)?", "", text, flags=re.IGNORECASE).replace("```", "").strip()
@@ -35,7 +34,6 @@ def _extract_json_block(text: str) -> dict:
 
 
 def _extract_gemini_text(body: dict) -> str:
-    """মডেলের হিডেন thought (থিংকিং) অংশ বাদ দিয়ে শুধু আসল আউটপুট টেক্সট আলাদা করে।"""
     cands = body.get("candidates") or []
     if not cands:
         return ""
@@ -47,7 +45,6 @@ def _extract_gemini_text(body: dict) -> str:
 
 
 def _discover_active_gemini_models() -> list:
-    """শুধুমাত্র ফ্রি-টিয়ার ফ্রেন্ডলি Flash মডেলগুলো খুঁজে বের করে (0-কোটা omni/pro বাদ দিয়ে)।"""
     global _DISCOVERED_MODELS_CACHE
     if _DISCOVERED_MODELS_CACHE is not None:
         return _DISCOVERED_MODELS_CACHE
@@ -62,8 +59,7 @@ def _discover_active_gemini_models() -> list:
         res = requests.get(url, timeout=15)
         if res.status_code == 200:
             models = res.json().get("models") or []
-            lite_list = []
-            flash_list = []
+            lite_list, flash_list = [], []
             for m in models:
                 methods = m.get("supportedGenerationMethods") or []
                 name = (m.get("name") or "").replace("models/", "")
@@ -76,7 +72,6 @@ def _discover_active_gemini_models() -> list:
                     lite_list.append(name)
                 else:
                     flash_list.append(name)
-
             lite_list.sort(reverse=True)
             flash_list.sort(reverse=True)
             discovered = (lite_list + flash_list)[:8]
@@ -89,14 +84,10 @@ def _discover_active_gemini_models() -> list:
 
 
 def _call_gemini_rest(prompt: str) -> tuple[dict, str]:
-    """আগে প্রমাণিত ফ্রি Flash-Lite/Latest মডেল ট্রাই করে, তারপর ডিসকভার্ড Flash মডেল।"""
     if not GEMINI_API_KEY:
         return {}, "Missing GEMINI_API_KEY"
 
-    seed_models = [
-        "gemini-flash-lite-latest",
-        "gemini-flash-latest"
-    ]
+    seed_models = ["gemini-flash-lite-latest", "gemini-flash-latest"]
     extra = [m for m in _discover_active_gemini_models() if m not in seed_models]
     models_to_try = seed_models + extra
 
@@ -119,12 +110,10 @@ def _call_gemini_rest(prompt: str) -> tuple[dict, str]:
                 if parsed:
                     print(f"[AI Success] Gemini Model: {model_name}")
                     return parsed, model_name
-                snippet = raw_text[:180].replace("\n", " ")
-                last_err = f"{model_name} HTTP 200 ParseFail: {snippet}"
+                last_err = f"{model_name} HTTP 200 ParseFail: {raw_text[:160].replace(chr(10), ' ')}"
                 print(f"[AI Parse Warn] {last_err}")
             else:
-                err_snippet = res.text[:160].replace("\n", " ")
-                last_err = f"{model_name} HTTP {res.status_code}: {err_snippet}"
+                last_err = f"{model_name} HTTP {res.status_code}: {res.text[:160].replace(chr(10), ' ')}"
                 print(f"[AI Retry] {last_err}")
         except Exception as e:
             last_err = f"{model_name} Exception: {e}"
@@ -134,16 +123,12 @@ def _call_gemini_rest(prompt: str) -> tuple[dict, str]:
 
 
 def _call_groq_backup(prompt: str) -> tuple[dict, str]:
-    """অপশনাল চিরস্থায়ী ব্যাকআপ: GitHub Secrets-এ GROQ_API_KEY থাকলে Gemini ফেইল করলেই অটোমেটিক চলবে।"""
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
     if not groq_key:
         return {}, "GROQ_API_KEY not set"
 
     url = "https://api.groq.com/openai/v1/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {groq_key}",
-        "Content-Type": "application/json"
-    }
+    headers = {"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"}
     payload = {
         "model": "llama-3.3-70b-versatile",
         "messages": [
@@ -168,8 +153,128 @@ def _call_groq_backup(prompt: str) -> tuple[dict, str]:
         return {}, f"Groq Exception: {e}"
 
 
-def _build_dynamic_fallback(match: dict, weather: dict, center: dict = None, market_flow_str: str = "") -> dict:
-    """AI সাময়িকভাবে ডাউন থাকলেও ফরম্যাট (T20/HUNDRED/ODI/TEST) ও আসল ডেটা অনুযায়ী ডায়নামিক বিশ্লেষণ দেয়।"""
+def compute_pre_toss_math(match: dict, weather: dict) -> dict:
+    """মার্কেট অডস, Chase % ও Dew Spread থেকে ডায়নামিক টস সুইং ও EV টার্গেট অডস ক্যালকুলেট করে।"""
+    t1, t2 = match["t1"], match["t2"]
+    fmt = match.get("format", "T20")
+    chase_pct = int(match.get("chase_pct", 54))
+    dew_tag = weather.get("dew_tag", "Moderate Dew")
+    pitch_low = (match.get("pitch") or "").lower()
+
+    o1 = match.get("pre_toss_t1_odds") or match.get("open_t1_odds")
+    o2 = match.get("pre_toss_t2_odds") or match.get("open_t2_odds")
+    o_draw = match.get("pre_toss_draw_odds") or match.get("open_draw_odds")
+
+    has_market = bool(o1 and o2 and o1 > 1.01 and o2 > 1.01)
+    market_p1, market_p2, market_draw = None, None, 0.0
+    if has_market:
+        imp1, imp2 = 1.0 / o1, 1.0 / o2
+        imp_d = (1.0 / o_draw) if (fmt == "TEST" and o_draw and o_draw > 1.01) else 0.0
+        tot = imp1 + imp2 + imp_d
+        market_p1 = round((imp1 / tot) * 100.0, 1)
+        market_p2 = round((imp2 / tot) * 100.0, 1)
+        market_draw = round((imp_d / tot) * 100.0, 1)
+        if market_p1 >= market_p2:
+            fav, dog, base_prob, fav_odds = t1, t2, market_p1, o1
+        else:
+            fav, dog, base_prob, fav_odds = t2, t1, market_p2, o2
+    else:
+        fav, dog, fav_odds = t1, t2, None
+        base_prob = 52.0 if fmt == "TEST" else round(min(60.0, max(53.0, 52.0 + (chase_pct - 50) * 0.35)), 1)
+
+    dog_base = round(max(8.0, (100.0 - market_draw) - base_prob), 1)
+
+    # ডায়নামিক টস সুইং (Delta_toss)
+    if fmt == "TEST":
+        toss_pref = "Bat First" if any(k in pitch_low for k in ["spin", "slow", "flat", "batting"]) else "Bowl First"
+        trap_call = "Bowl First" if toss_pref == "Bat First" else "Bat First"
+        raw_swing = 4.5 if weather.get("test_rain_days", 0) <= 1 else 2.5
+        high_bias = True
+    else:
+        dew_factor = 3.5 if "High" in dew_tag else (1.5 if "Moderate" in dew_tag else 0.0)
+        venue_bias = abs(chase_pct - 50) * 0.35
+        raw_swing = round(max(1.5, min(9.0, venue_bias + dew_factor)), 1)
+        if "High" in dew_tag or chase_pct >= 53:
+            toss_pref, trap_call = "Bowl First", "Bat First"
+        else:
+            toss_pref, trap_call = "Bat First", "Bowl First"
+        high_bias = ("High" in dew_tag) or (chase_pct >= 58) or (chase_pct <= 42)
+
+    # একতরফা ম্যাচে হেভি ফেভারিটের ওপর টস সুইং কম, আন্ডারডগের ওপর তুলনামূলক বেশি (Asymmetric)
+    if base_prob >= 72.0:
+        fav_swing = round(max(1.5, raw_swing * 0.65), 1)
+        dog_swing = round(max(2.5, raw_swing * 1.15), 1)
+    else:
+        fav_swing = round(raw_swing, 1)
+        dog_swing = round(max(1.5, raw_swing * 0.78), 1)
+
+    max_cap = 91.0 if fmt != "TEST" else max(60.0, 92.0 - market_draw)
+    fav_proj = round(min(max_cap, base_prob + fav_swing), 1)
+    dog_proj = round(min(84.0, dog_base + dog_swing), 1)
+
+    is_heavy_fav = bool((fav_odds and fav_odds <= 1.38) or base_prob >= 72.0)
+    is_one_sided = bool((fav_odds and fav_odds <= 1.55) or base_prob >= 62.0)
+
+    # EV >= +7% এর জন্য ন্যূনতম টার্গেট অডস
+    min_target_odds = round(1.07 / max(0.20, (fav_proj / 100.0)), 2)
+    dip_target_odds = round(max(1.38, (1.06 / max(0.20, (base_prob / 100.0)))), 2)
+
+    return {
+        "has_market": has_market,
+        "market_p1": market_p1,
+        "market_p2": market_p2,
+        "market_draw": market_draw,
+        "fav": fav,
+        "dog": dog,
+        "base_prob": base_prob,
+        "dog_base": dog_base,
+        "fav_odds": fav_odds,
+        "fav_swing": fav_swing,
+        "dog_swing": dog_swing,
+        "fav_proj": fav_proj,
+        "dog_proj": dog_proj,
+        "toss_pref": toss_pref,
+        "trap_call": trap_call,
+        "high_bias": high_bias,
+        "is_heavy_fav": is_heavy_fav,
+        "is_one_sided": is_one_sided,
+        "min_target_odds": min_target_odds,
+        "dip_target_odds": dip_target_odds
+    }
+
+
+def _build_synced_triggers(fav: str, dog: str, mm: dict, fmt: str) -> tuple[str, str]:
+    """Pre-Toss-এর FIRE ও DROP শর্তকে Post-Toss 3-Gate ও EV ম্যাথের সাথে ১০০% সিঙ্ক করে।"""
+    toss_pref = mm["toss_pref"]
+    trap_call = mm["trap_call"]
+    min_odds = mm["min_target_odds"]
+    dip_odds = mm["dip_target_odds"]
+
+    if fmt == "TEST":
+        fire = f"যদি {fav} টস জিতে {toss_pref} নেয় + XI ফুল স্ট্রেংথ + ৫ দিনে বৃষ্টির শঙ্কা কম + Match Odds {min_odds}+ থাকে ➔ {fav} TEST SNIPER ON।"
+        drop = f"যদি {dog} টস জিতে {toss_pref} নেয় বা ৩+ দিন ভারী বৃষ্টির শঙ্কা থাকে ➔ NO BET / DROP।"
+        return fire, drop
+
+    if mm["is_heavy_fav"]:
+        fire = (
+            f"{fav} হেভি ফেভারিট ({mm['base_prob']}%)—প্রি-ম্যাচ অডসে ভ্যালু কম। "
+            f"যদি {fav} টস জিতে {toss_pref} নেয় + Match Odds {min_odds}+ থাকে ➔ A+ SNIPER; "
+            f"নইলে লাইভ ম্যাচে শুরুতে উইকেট পড়ে অডস {dip_odds}+ এ উঠলে Dip-Entry।"
+        )
+    else:
+        fire = (
+            f"যদি {fav} টস জিতে {toss_pref} নেয় (অথবা {dog} {trap_call} নেয়) + "
+            f"XI ফুল স্ট্রেংথ + Match Odds {min_odds}+ (EV +7%) থাকে ➔ {fav} A+ SNIPER ON।"
+        )
+
+    if mm["high_bias"]:
+        drop = f"যদি {dog} টস জিতে {toss_pref} নেয় (হাই-বায়াস পিচ) অথবা অডস {min_odds}-এর নিচে নামে ➔ HARD DROP।"
+    else:
+        drop = f"যদি {dog} টস জিতে {toss_pref} নেয় এবং মার্কেটে বাড়তি অডস (EV +9%) না পাওয়া যায়, বা বড় XI শক থাকে ➔ DROP।"
+    return fire, drop
+
+
+def _build_dynamic_fallback(match: dict, weather: dict, mm: dict, center: dict = None, market_flow_str: str = "") -> dict:
     t1, t2 = match["t1"], match["t2"]
     t1_full, t2_full = match["t1_full"], match["t2_full"]
     fmt = match.get("format", "T20")
@@ -180,37 +285,20 @@ def _build_dynamic_fallback(match: dict, weather: dict, center: dict = None, mar
     dew_spread = weather.get("dew_spread", 3.5)
     pitch = match.get("pitch", "Balanced Surface")
 
-    o1 = match.get("open_t1_odds")
-    o2 = match.get("open_t2_odds")
-    o_draw = match.get("open_draw_odds")
-
-    if o1 and o2 and o1 > 1.01 and o2 > 1.01:
-        imp1, imp2 = 1.0 / o1, 1.0 / o2
-        imp_d = (1.0 / o_draw) if (fmt == "TEST" and o_draw and o_draw > 1.01) else 0.0
-        tot = imp1 + imp2 + imp_d
-        p1 = round((imp1 / tot) * 100.0, 1)
-        p2 = round((imp2 / tot) * 100.0, 1)
-        if p1 >= p2:
-            fav, dog, base_prob = t1, t2, min(68.0, max(48.0 if fmt == "TEST" else 53.0, p1))
-        else:
-            fav, dog, base_prob = t2, t1, min(68.0, max(48.0 if fmt == "TEST" else 53.0, p2))
-    else:
-        fav, dog = t1, t2
-        base_prob = 52.0 if fmt == "TEST" else round(min(62.0, max(54.0, 52.0 + ((chase_pct - 50) * 0.4))), 1)
-
+    fav, dog = mm["fav"], mm["dog"]
+    toss_pref = mm["toss_pref"]
     xi_t1 = (center or {}).get("xi_t1") or []
     xi_t2 = (center or {}).get("xi_t2") or []
     squad_txt = (
-        f"{t1_full} ({len(xi_t1)}) ও {t2_full} ({len(xi_t2)})-এর প্লেয়িং একাদশ আপডেট হয়েছে; মূল লাইনআপ ব্যালেন্সড।"
+        f"{t1_full} ({len(xi_t1)}) ও {t2_full} ({len(xi_t2)})-এর একাদশ আপডেট হয়েছে; মূল লাইনআপ ভারসাম্যপূর্ণ।"
         if (xi_t1 or xi_t2)
         else "দুটো দলই মূল স্কোয়াড নিয়ে মাঠে নামছে; বড় কোনো ইনজুরি শক নেই।"
     )
     flow_line = market_flow_str or f"{t1} বনাম {t2} ওপেনিং মার্কেট স্থিতিশীল; টসের পর লাইভ অডস ভেরিফাই হবে।"
+    fire_txt, drop_txt = _build_synced_triggers(fav, dog, mm, fmt)
 
     if fmt == "TEST":
         rain_days = int(weather.get("test_rain_days", 0))
-        toss_pref = "Bat First" if any(k in pitch.lower() for k in ["spin", "slow", "flat", "batting"]) else "Bowl First"
-        min_req = round(100.0 / max(15.0, (max(56.0, base_prob + 4.0) - MIN_VALUE_EDGE)), 2)
         rain_note = (
             f"৫ দিনে {rain_days} দিন বৃষ্টির ঝুঁকি থাকায় Draw হওয়ার সম্ভাবনা বেশি।"
             if rain_days >= 2
@@ -219,80 +307,69 @@ def _build_dynamic_fallback(match: dict, weather: dict, center: dict = None, mar
         return {
             "ai_ok": False,
             "favored_team": fav,
-            "base_win_prob": base_prob,
+            "base_win_prob": mm["base_prob"],
             "xi_impact_delta": 0.0,
             "pitch_type": pitch,
             "toss_edge_team": fav,
             "needs_toss_team": dog,
             "toss_edge": [
                 f"Market Flow: {flow_line}",
-                f"5-Day Pitch & Toss Call: {pitch} পিচে {fav} টস জিতে {toss_pref} নিলে প্রথম ইনিংসে বড় লিডের ভিত্তি গড়তে পারবে।",
-                f"1st Innings Par Benchmark: এই মাঠে টেস্টের ১ম ইনিংসের গড় পার স্কোর {par}; ৪র্থ ইনিংসে ব্যাটিং কঠিন হবে।",
+                f"Asymmetric Toss Swing: {fav} টস জিতে {toss_pref} নিলে উইন চান্স +{mm['fav_swing']}% বেড়ে {mm['fav_proj']}% হবে, যেখানে {dog} জিতলে সুইং +{mm['dog_swing']}% ({mm['dog_proj']}%)।",
+                f"Venue + Test Fit: {pitch} পিচে ১ম ইনিংসের গড় পার স্কোর {par}; ৪র্থ ইনিংসে ব্যাটিং কঠিন হবে।",
                 f"Weather & Draw Radar: {rain_note}"
             ],
             "needs_toss_more": [
-                f"4th Innings Pressure: টেস্টে পরে ব্যাট করলে {dog}-এর টপ অর্ডার টার্ন ও বাউন্সে চাপে পড়তে পারে।",
-                f"1st Innings Floor: আগে ব্যাট করে অন্তত {par}+ রান না তুললে ফলো-অন বা লিডের চাপ বাড়বে।",
-                f"Rain Factor: {rain_note}"
+                f"4th Innings Pressure: পরে ব্যাট করতে হলে {dog}-এর টপ অর্ডার টার্ন ও অসমান বাউন্সে চাপে পড়বে।",
+                f"1st Innings Floor: আগে ব্যাট করে অন্তত {par}+ রান না তুললে লিডের চাপ বাড়বে।",
+                f"Rain & Draw Factor: {rain_note}"
             ],
-            "trigger_fire": f"যদি {fav} টস জিতে {toss_pref} নেয় + XI ফুল স্ট্রেংথ থাকে + ভারী বৃষ্টি না থাকে + অডস {min_req}+ হয় ➔ {fav} TEST SNIPER ON।",
-            "trigger_drop": f"যদি {dog} টস জিতে {toss_pref} নেয় বা ৫ দিনে ২+ দিন ভারী বৃষ্টির শঙ্কা থাকে ➔ NO BET / DROP।",
+            "trigger_fire": fire_txt,
+            "trigger_drop": drop_txt,
             "squad_audit": squad_txt,
-            "key_risk": "সকালের সেশনে নতুন বলে দ্রুত ৩–৪ উইকেট পড়ে যাওয়া বা বৃষ্টির কারণে ওভার নষ্ট হওয়া।"
+            "key_risk": "সকালের সেশনে নতুন বলে দ্রুত ৩–৪ উইকেট হারানো বা বৃষ্টিতে ওভার নষ্ট হওয়া।",
+            "math_meta": mm
         }
 
     fmt_lbl = "১০০-বল" if fmt == "HUNDRED" else ("৫০-ওভার ODI" if fmt == "ODI" else "২০-ওভার T20")
     par_margin = 18 if fmt == "ODI" else 8
 
     if "High" in dew_tag:
-        fav_swing = max(6, min(11, round((chase_pct - 44) * 0.4) + 3))
-        dog_swing = max(3, fav_swing - 3)
         dew_note = f"{dew_spread}°C ডিউ স্প্রেডে ({dew_tag}) ২য় ইনিংসে বল ভেজা হয়ে স্পিনারদের গ্রিপ কমবে এবং চেজিং সহজ হবে।"
-        toss_pref, trap_call = "Bowl First", "Bat First"
     elif "Moderate" in dew_tag:
-        fav_swing = max(4, min(8, round((chase_pct - 46) * 0.35) + 2))
-        dog_swing = max(2, fav_swing - 2)
         dew_note = f"{dew_spread}°C ডিউ স্প্রেডে ({dew_tag}) ২য় ইনিংসের শেষ দিকে হালকা শিশির পড়তে পারে; পেসারদের কাটার কার্যকর হবে।"
-        toss_pref = "Bowl First" if chase_pct >= 52 else "Bat First"
-        trap_call = "Bat First" if toss_pref == "Bowl First" else "Bowl First"
     else:
-        fav_swing = max(3, min(6, abs(chase_pct - 50) // 2 + 2))
-        dog_swing = max(2, fav_swing - 1)
         dew_note = f"{dew_spread}°C ডিউ স্প্রেডে ({dew_tag}) আউটফিল্ড শুকনো থাকবে; ২য় ইনিংসেও স্পিনাররা স্বাভাবিক গ্রিপ ও টার্ন পাবে।"
-        toss_pref = "Bowl First" if chase_pct >= 55 else "Bat First"
-        trap_call = "Bat First" if toss_pref == "Bowl First" else "Bowl First"
-
-    proj_win = round(min(74.0, max(58.0, base_prob + (fav_swing * 0.65))), 1)
-    min_req_odds = round(100.0 / max(15.0, (max(MIN_MODEL_PROB, proj_win) - MIN_VALUE_EDGE)), 2)
 
     return {
         "ai_ok": False,
         "favored_team": fav,
-        "base_win_prob": base_prob,
+        "base_win_prob": mm["base_prob"],
         "xi_impact_delta": 0.0,
         "pitch_type": pitch,
         "toss_edge_team": fav,
         "needs_toss_team": dog,
         "toss_edge": [
             f"Market Flow: {flow_line}",
-            f"Asymmetric Toss Swing: {fav} টস জিতে {toss_pref} নিলে উইন চান্স +{fav_swing}% বেড়ে প্রায় {proj_win}% হতে পারে, যেখানে {dog} জিতলে সুইং +{dog_swing}%।",
-            f"Venue + {fmt_lbl} Fit: এই মাঠে চেজিং উইন রেট {chase_pct}% এবং {fmt_lbl} গড় পার স্কোর {par}; {pitch}-এ {fav}-এর ব্যাটিং ডেপথ এগিয়ে।",
+            f"Asymmetric Toss Swing: {fav} টস জিতে {toss_pref} নিলে উইন চান্স +{mm['fav_swing']}% বেড়ে {mm['fav_proj']}% হবে, যেখানে {dog} জিতলে সুইং +{mm['dog_swing']}% ({mm['dog_proj']}%)।",
+            f"Venue + {fmt_lbl} Fit: এই মাঠে চেজিং উইন রেট {chase_pct}% এবং গড় পার স্কোর {par}; {pitch}-এ {fav}-এর ম্যাচআপ এগিয়ে।",
             f"Condition Read: {dew_note}"
         ],
         "needs_toss_more": [
-            f"Bat-1st vs. Chase Split: এই ভেন্যুতে চেজিং উইন রেট {chase_pct}% বনাম ডিফেন্ডিং {defend_pct}%—{dog}-এর জন্য কন্ডিশন পক্ষে থাকা জরুরি।",
-            f"Dew & Bowling Impact: {dew_note}",
-            f"1st-Innings Par Target: {fmt_lbl} ম্যাচে আগে ব্যাট করে অন্তত {par + par_margin // 2}–{par + par_margin} রান না তুললে {dog} চাপে পড়বে।"
+            f"Bat-1st vs. Chase Split: এই মাঠে চেজিং {chase_pct}% বনাম ডিফেন্ডিং {defend_pct}%—{dog}-এর জয়ের সম্ভাবনা বাঁচাতে পছন্দের ইনিংস পাওয়া জরুরি।",
+            f"Dew & Pitch Impact: {dew_note}",
+            f"1st-Innings Par Target: {fmt_lbl} ম্যাচে আগে ব্যাট করলে অন্তত {par + par_margin // 2}–{par + par_margin} রান না তুললে {dog} চাপে পড়বে।"
         ],
-        "trigger_fire": f"যদি {fav} টস জিতে {toss_pref} নেয় (অথবা {dog} {trap_call} নেয়) + XI ফুল স্ট্রেংথ থাকে + অডস {min_req_odds}+ থাকে ➔ {fav} A+ SNIPER ON।",
-        "trigger_drop": f"যদি {dog} টস জিতে {toss_pref} নেয় ➔ কন্ডিশন অ্যাডভান্টেজ ওদের হাতে চলে যাবে (Close Match) ➔ NO BET / DROP।",
+        "trigger_fire": fire_txt,
+        "trigger_drop": drop_txt,
         "squad_audit": squad_txt,
-        "key_risk": f"শুরুর পাওয়ারপ্লেতে দ্রুত ২–৩ উইকেট হারালে {fav}-এর রান রেট চাপে পড়তে পারে।"
+        "key_risk": f"শুরুর পাওয়ারপ্লেতে দ্রুত ২–৩ উইকেট হারালে {fav}-এর রান রেট চাপে পড়তে পারে।",
+        "math_meta": mm
     }
 
 
 def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage: str = "PRE_TOSS", market_flow_str: str = "") -> dict:
-    fallback = _build_dynamic_fallback(match, weather, center=center, market_flow_str=market_flow_str)
+    mm = compute_pre_toss_math(match, weather)
+    fallback = _build_dynamic_fallback(match, weather, mm, center=center, market_flow_str=market_flow_str)
 
     t1, t2 = match["t1"], match["t2"]
     fmt = match.get("format", "T20")
@@ -308,59 +385,64 @@ def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage
         )
 
     format_rules = {
-        "T20": "This is a 20-over T20 match. Focus on Powerplay (6 ov), Dew impact in 2nd innings, Death bowling, and T20 par score.",
-        "HUNDRED": "This is a 100-ball (The Hundred) match. Refer to 25-ball Powerplay, 50-ball midpoint, and 100-ball par score — NEVER refer to 20 overs.",
-        "ODI": "This is a 50-over ODI match. Focus on 10-over Powerplay, Middle Overs (11-40) spin/strike rotation, and realistic 50-over par score (~240-300). NEVER use T20 scores.",
-        "TEST": f"This is a 5-day TEST match. Focus on Day 1 pitch movement, 1st innings par (~{match['par_score']}), 4th innings deterioration, and Draw risk (5-day rain days: {weather.get('test_rain_days', 0)})."
-    }.get(fmt, "Analyze according to the exact match format.")
+        "T20": "20-over T20 match. Focus on 6-over Powerplay, Dew impact, Death bowling, and T20 par score.",
+        "HUNDRED": "100-ball (The Hundred) match. Refer to 25-ball Powerplay, 50-ball midpoint, 100-ball par — NEVER mention 20 overs.",
+        "ODI": "50-over ODI match. Focus on 10-over Powerplay, Middle Overs (11-40) spin/strike rotation, and 50-over par score.",
+        "TEST": f"5-day TEST match. Focus on Day 1 pitch, 1st innings par (~{match['par_score']}), 4th innings wear, and Draw risk ({weather.get('test_rain_days', 0)}/5 rainy days)."
+    }.get(fmt, "Analyze strictly by format.")
 
-    odds_line = f"{t1} @ {match.get('open_t1_odds') or 'N/A'} vs {t2} @ {match.get('open_t2_odds') or 'N/A'}"
-    if fmt == "TEST" and match.get("open_draw_odds"):
-        odds_line += f" | Draw @ {match['open_draw_odds']}"
+    needs_toss_rule = (
+        f'Because {mm["fav"]} is a strong favorite ({mm["base_prob"]}%), {mm["fav"]} is relatively Toss-Proof. You MUST set "needs_toss_team" to the underdog "{mm["dog"]}" and explain why {mm["dog"]} desperately needs the toss to stay alive.'
+        if mm["is_one_sided"]
+        else f'This is a close match ({mm["base_prob"]}% vs {mm["dog_base"]}%). Pick whichever team ({t1} or {t2}) suffers more if forced to play against their preferred Bat-1st/Chase strength as "needs_toss_team" (it may be the same or opposite team as toss_edge_team, with clear tactical proof).'
+    )
 
     prompt = f"""
-You are an elite quantitative cricket analyst. Analyze this match and return ONLY valid JSON matching the exact schema below. Write all explanatory text in natural, concise Bengali (keep cricket terms like Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Draw in English). Do NOT use double quotes inside Bengali string values.
+You are an elite quantitative cricket betting analyst writing for a sharp Bangladeshi bettor.
+Return ONLY valid JSON matching the schema below.
+Write in crisp, natural Bengali (use English cricket terms: Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Match Odds, Steam, Drift). NEVER write awkward Bengali translations like "বাজার প্রোটেকশন" — use "মার্কেট অডস" or "অডস ফ্লো". Do NOT use double quotes inside Bengali text.
 
 FORMAT RULE:
 - {format_rules}
 
-CRITICAL ACCURACY RULES:
-- Match Dew commentary strictly to Dew Tag ({weather['dew_tag']}, Spread {weather['dew_spread']}°C). If Low Dew, NEVER mention wet ball or spinners losing grip.
-- Factor in genuine team strength, squad depth, and format suitability to pick the true "favored_team". Do NOT blindly default to Team 1.
-- "favored_team", "toss_edge_team", and "needs_toss_team" MUST be exact short codes: either "{t1}" or "{t2}".
+PRE-COMPUTED QUANTITATIVE ANCHORS (YOU MUST USE THESE EXACT NUMBERS):
+- Market-Anchored Favorite: {mm['fav']} ({mm['base_prob']}%) vs {mm['dog']} ({mm['dog_base']}%)
+- Preferred Toss Call: {mm['toss_pref']}
+- Asymmetric Toss Swing Math:
+  * If {mm['fav']} wins toss ({mm['toss_pref']}): +{mm['fav_swing']}% swing -> {mm['fav_proj']}% win chance
+  * If {mm['dog']} wins toss ({mm['toss_pref']}): +{mm['dog_swing']}% swing -> {mm['dog_proj']}% win chance
+- Dew Tag: {weather['dew_tag']} (Spread {weather['dew_spread']}°C). If Low Dew, NEVER mention wet ball or spinners losing grip.
+- Needs-Toss Rule: {needs_toss_rule}
 
 MATCH CONTEXT ({stage}):
 - Fixture: {match['t1_full']} ({t1}) vs {match['t2_full']} ({t2})
 - Series: {match['series']} ({fmt} • {match['category']})
 - Venue: {match['venue']} | Pitch: {match['pitch']} | Format Par: {match['par_score']} | Chase Win%: {match['chase_pct']}%
 - Weather: Temp {weather['temp']}°C | Humidity {weather['humidity']}% | Rain {weather['rain_pct']}% | Dew Spread {weather['dew_spread']}°C ({weather['dew_tag']})
-- Opening Odds: {odds_line}
 - Market Flow: {market_flow_str or 'N/A'}
 {xi_info}
 
 RETURN EXACT JSON SCHEMA:
 {{
   "favored_team": "{t1} or {t2}",
-  "base_win_prob": 58.0,
+  "base_win_prob": {mm['base_prob']},
   "xi_impact_delta": 0.0,
   "pitch_type": "Short English pitch summary",
   "toss_edge_team": "{t1} or {t2}",
   "needs_toss_team": "{t1} or {t2}",
   "toss_edge": [
-    "Market Flow: ...",
-    "Asymmetric Toss Swing: ...",
-    "Venue + Format Fit: ...",
-    "Condition & Form Read: ..."
+    "Market Flow: Sharp Bengali read on odds movement and pricing",
+    "Asymmetric Toss Swing: MUST include exact +{mm['fav_swing']}% -> {mm['fav_proj']}% for {mm['fav']} vs +{mm['dog_swing']}% -> {mm['dog_proj']}% for {mm['dog']} and explain why",
+    "Venue + Format Fit: Specific bowling/batting matchup for this ground and format",
+    "Condition & Form Read: Sharp note on current squad strength and dew/pitch"
   ],
   "needs_toss_more": [
-    "Bat-1st vs. Chase Split: ...",
-    "Dew / Pitch Impact: ...",
-    "1st-Innings Par Target: ..."
+    "Bat-1st vs. Chase Split: Specific vulnerability of needs_toss_team if they lose the toss",
+    "Dew / Pitch Impact: How the exact dew/pitch conditions hurt or help needs_toss_team",
+    "1st-Innings Par Target: Exact par score pressure on needs_toss_team"
   ],
-  "trigger_fire": "One concise Bengali trigger condition with realistic minimum odds",
-  "trigger_drop": "One concise Bengali drop condition",
-  "squad_audit": "One concise Bengali sentence evaluating Playing XI strength/absences",
-  "key_risk": "One concise Bengali sentence on the biggest upset risk"
+  "squad_audit": "One sharp Bengali sentence evaluating Playing XI strength/absences",
+  "key_risk": "One sharp Bengali sentence on the biggest upset risk"
 }}
 """.strip()
 
@@ -377,19 +459,34 @@ RETURN EXACT JSON SCHEMA:
     result["ai_ok"] = True
 
     valid_teams = {t1, t2}
-    if parsed.get("favored_team") in valid_teams:
+    if not mm["has_market"] and parsed.get("favored_team") in valid_teams:
         result["favored_team"] = parsed["favored_team"]
+    else:
+        result["favored_team"] = mm["fav"]
+
+    # মার্কেট অ্যাঙ্করড ব্লেন্ডিং (হাই ফেভারিটে অযৌক্তিক ৭৬% ক্যাপ বাদ)
+    try:
+        ai_bp = float(parsed.get("base_win_prob", mm["base_prob"]))
+        min_bp = 40.0 if fmt == "TEST" else 50.0
+        max_bp = 90.0 if fmt != "TEST" else 80.0
+        ai_bp = min(max_bp, max(min_bp, ai_bp))
+        if mm["has_market"]:
+            # মার্কেট অডস থাকলে ৭০% মার্কেট অ্যাঙ্কর + ৩০% AI রিডিং
+            result["base_win_prob"] = round((0.70 * mm["base_prob"]) + (0.30 * ai_bp), 1)
+        else:
+            result["base_win_prob"] = round(ai_bp, 1)
+    except Exception:
+        result["base_win_prob"] = mm["base_prob"]
+
     if parsed.get("toss_edge_team") in valid_teams:
         result["toss_edge_team"] = parsed["toss_edge_team"]
     if parsed.get("needs_toss_team") in valid_teams:
         result["needs_toss_team"] = parsed["needs_toss_team"]
 
-    try:
-        bp = float(parsed.get("base_win_prob", result["base_win_prob"]))
-        min_bp = 42.0 if fmt == "TEST" else 50.0
-        result["base_win_prob"] = round(min(76.0, max(min_bp, bp)), 1)
-    except Exception:
-        pass
+    # স্মার্ট Needs-Toss গার্ড: একতরফা ম্যাচে ফেভারিট Toss-Proof হওয়ায় আন্ডারডগই লক হবে
+    if mm["is_one_sided"]:
+        result["toss_edge_team"] = mm["fav"]
+        result["needs_toss_team"] = mm["dog"]
 
     try:
         xd = float(parsed.get("xi_impact_delta", 0.0))
@@ -397,14 +494,28 @@ RETURN EXACT JSON SCHEMA:
     except Exception:
         pass
 
-    for str_key in ["pitch_type", "trigger_fire", "trigger_drop", "squad_audit", "key_risk"]:
+    for str_key in ["pitch_type", "squad_audit", "key_risk"]:
         val = parsed.get(str_key)
         if isinstance(val, str) and len(val.strip()) > 3:
             result[str_key] = val.strip()
 
     if isinstance(parsed.get("toss_edge"), list) and len(parsed["toss_edge"]) >= 2:
-        result["toss_edge"] = [str(x).strip() for x in parsed["toss_edge"][:4] if str(x).strip()]
+        te_clean = [str(x).strip() for x in parsed["toss_edge"][:4] if str(x).strip()]
+        # Asymmetric Toss Swing লাইনে যদি AI পার্সেন্টেজ বাদ দেয়, তবে কোড নিজেই আসল ম্যাথ বসিয়ে দেবে
+        if len(te_clean) >= 2 and "%" not in te_clean[1]:
+            te_clean[1] = (
+                f"Asymmetric Toss Swing: {mm['fav']} টস জিতে {mm['toss_pref']} নিলে +{mm['fav_swing']}% সুইং হয়ে "
+                f"{mm['fav_proj']}% চান্স পাবে, যেখানে {mm['dog']} জিতলে +{mm['dog_swing']}% ({mm['dog_proj']}%) — "
+                + te_clean[1].split(":", 1)[-1].strip()
+            )
+        result["toss_edge"] = te_clean
+
     if isinstance(parsed.get("needs_toss_more"), list) and len(parsed["needs_toss_more"]) >= 2:
         result["needs_toss_more"] = [str(x).strip() for x in parsed["needs_toss_more"][:3] if str(x).strip()]
 
+    # Pre-Toss FIRE/DROP শর্ত সবসময় আসল 3-Gate EV ম্যাথের সাথে ১০০% সিঙ্কড থাকবে
+    fav_final = result["favored_team"]
+    dog_final = t2 if fav_final == t1 else t1
+    result["trigger_fire"], result["trigger_drop"] = _build_synced_triggers(fav_final, dog_final, mm, fmt)
+    result["math_meta"] = mm
     return result
