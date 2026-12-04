@@ -9,7 +9,8 @@ from config import (
     CRICBUZZ_HOST, LOCAL_TZ,
     MENS_TOSS_BEFORE_START, WOMENS_TOSS_BEFORE_START,
     PRE_TOSS_LEAD_MINS, INCLUDE_ASSOCIATE_INTL,
-    MAJOR_LEAGUE_KEYWORDS, MAJOR_FRANCHISE_TEAMS, BLOCKED_KEYWORDS
+    MAJOR_LEAGUE_KEYWORDS, MAJOR_FRANCHISE_TEAMS, BLOCKED_KEYWORDS,
+    MANUAL_TIME_OVERRIDES
 )
 
 BDT = pytz.timezone(LOCAL_TZ)
@@ -335,7 +336,6 @@ def _is_placeholder_utc_midnight(ts: int) -> bool:
 
 
 def _find_odds_commence_ts(events: list, t1_full: str, t2_full: str, ref_ts: int) -> int:
-    """Gets exact bookmaker kick-off time from The Odds API within ±18 hours."""
     for ev in events:
         home = ev.get("home_team") or ""
         away = ev.get("away_team") or ""
@@ -362,22 +362,31 @@ def _resolve_exact_start_ts(
     cricscore_by_id: dict,
     opening_events: list
 ) -> int:
-    """Replaces CricAPI 00:00:00 UTC placeholder or shifted times using Odds API / cricScore / match_info."""
-    # 1. Exact bookmaker start time from The Odds API (highest accuracy, 0 extra hits)
+    """Manual override -> Odds API -> cricScore -> match_info order for exact kick-off time."""
+    blob = f"{t1_full} {t2_full}".lower()
+    raw_date = datetime.fromtimestamp(raw_ts, tz=timezone.utc).astimezone(BDT).strftime("%Y-%m-%d")
+    for kw, dt_str in (MANUAL_TIME_OVERRIDES or {}).items():
+        if kw.lower() in blob:
+            try:
+                dt_local = BDT.localize(datetime.strptime(dt_str.strip(), "%Y-%m-%d %H:%M"))
+                if dt_local.strftime("%Y-%m-%d") == raw_date:
+                    print(f"[Time Fix] {t1_full} vs {t2_full}: Applied manual time {dt_str} BDT.")
+                    return int(dt_local.timestamp())
+            except Exception:
+                pass
+
     odds_ts = _find_odds_commence_ts(opening_events, t1_full, t2_full, raw_ts)
     if odds_ts:
         if _is_placeholder_utc_midnight(raw_ts) or abs(odds_ts - raw_ts) >= 900:
             print(f"[Time Fix] {t1_full} vs {t2_full}: Synced exact start time from Odds API.")
             return odds_ts
 
-    # 2. If CricAPI gave 00:00:00 UTC placeholder, check cricScore (0 extra hits)
     if _is_placeholder_utc_midnight(raw_ts) and cid and cid in cricscore_by_id:
         cs_ts = _parse_cricapi_ts(cricscore_by_id[cid])
         if cs_ts and not _is_placeholder_utc_midnight(cs_ts):
             print(f"[Time Fix] {t1_full} vs {t2_full}: Synced exact start time from cricScore.")
             return cs_ts
 
-    # 3. Last resort for 00:00:00 placeholder: check match_info
     if _is_placeholder_utc_midnight(raw_ts) and cid and _has_active_cricapi_key():
         mi = (_cricapi_get("match_info", {"id": cid}) or {}).get("data") or {}
         mi_ts = _parse_cricapi_ts(mi)
@@ -391,7 +400,6 @@ def _resolve_exact_start_ts(
 def _is_same_match_window(cand_ts: int, expected_ts: int, fmt: str) -> bool:
     if not cand_ts or not expected_ts:
         return False
-    # Allow ±18h if CricAPI feed still reports 00:00:00 UTC placeholder on live list
     if _is_placeholder_utc_midnight(cand_ts):
         return abs(cand_ts - expected_ts) <= 64800
     max_diff = 86400 if fmt == "TEST" else 14400
@@ -515,6 +523,7 @@ def _build_match_record(
         "lat": venue_obj["lat"],
         "lon": venue_obj["lon"],
         "start_ts": start_ts,
+        "time_tba": _is_placeholder_utc_midnight(start_ts),
         "match_date_bdt": start_bdt.strftime("%Y-%m-%d"),
         "toss_ts": toss_ts,
         "pre_toss_ts": pre_toss_ts,
