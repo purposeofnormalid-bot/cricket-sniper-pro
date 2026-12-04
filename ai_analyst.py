@@ -1,15 +1,14 @@
 import json
+import os
 import re
 import requests
-from config import (
-    GEMINI_API_KEY, GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL,
-    MIN_MODEL_PROB, MIN_VALUE_EDGE
-)
+from config import GEMINI_API_KEY, MIN_MODEL_PROB, MIN_VALUE_EDGE
 
 _DISCOVERED_MODELS_CACHE = None
 
 
 def _extract_json_block(text: str) -> dict:
+    """টেক্সটের আগে-পরে বাড়তি লেখা বা একাধিক ব্র্যাকেট থাকলেও আসল JSON অবজেক্টটা নির্ভুলভাবে বের করে।"""
     if not text:
         return {}
     cleaned = re.sub(r"```(?:json)?", "", text, flags=re.IGNORECASE).replace("```", "").strip()
@@ -19,47 +18,69 @@ def _extract_json_block(text: str) -> dict:
             return data
     except Exception:
         pass
-    m = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
-    if m:
+
+    decoder = json.JSONDecoder()
+    best_obj = {}
+    for m in re.finditer(r"\{", cleaned):
         try:
-            data = json.loads(m.group(0))
-            if isinstance(data, dict):
-                return data
+            obj, _ = decoder.raw_decode(cleaned, m.start())
+            if isinstance(obj, dict):
+                if "favored_team" in obj:
+                    return obj
+                if len(obj) > len(best_obj):
+                    best_obj = obj
         except Exception:
-            pass
-    return {}
+            continue
+    return best_obj
+
+
+def _extract_gemini_text(body: dict) -> str:
+    """মডেলের হিডেন thought (থিংকিং) অংশ বাদ দিয়ে শুধু আসল আউটপুট টেক্সট আলাদা করে।"""
+    cands = body.get("candidates") or []
+    if not cands:
+        return ""
+    parts = (cands[0].get("content") or {}).get("parts") or []
+    answer_parts = [p.get("text", "") for p in parts if not p.get("thought") and p.get("text")]
+    if answer_parts:
+        return "\n".join(answer_parts)
+    return "\n".join(p.get("text", "") for p in parts if p.get("text"))
 
 
 def _discover_active_gemini_models() -> list:
-    """Google API থেকে সরাসরি বর্তমানে চালু থাকা generateContent মডেলগুলো অটো-খুঁজে বের করে।"""
+    """শুধুমাত্র ফ্রি-টিয়ার ফ্রেন্ডলি Flash মডেলগুলো খুঁজে বের করে (0-কোটা omni/pro বাদ দিয়ে)।"""
     global _DISCOVERED_MODELS_CACHE
     if _DISCOVERED_MODELS_CACHE is not None:
         return _DISCOVERED_MODELS_CACHE
 
     discovered = []
+    banned = (
+        "omni", "pro", "customtools", "embedding", "aqa", "vision",
+        "imagen", "tts", "audio", "robotics", "computer-use", "veo", "learnlm", "gemma"
+    )
     try:
         url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
         res = requests.get(url, timeout=15)
         if res.status_code == 200:
             models = res.json().get("models") or []
+            lite_list = []
             flash_list = []
-            pro_list = []
             for m in models:
                 methods = m.get("supportedGenerationMethods") or []
                 name = (m.get("name") or "").replace("models/", "")
-                if "generateContent" not in methods or "gemini" not in name.lower():
+                n_low = name.lower()
+                if "generateContent" not in methods or "gemini" not in n_low or "flash" not in n_low:
                     continue
-                if any(bad in name.lower() for bad in ["embedding", "aqa", "vision", "imagen", "tts", "audio"]):
+                if any(b in n_low for b in banned):
                     continue
-                if "flash" in name.lower():
+                if "lite" in n_low or "latest" in n_low:
+                    lite_list.append(name)
+                else:
                     flash_list.append(name)
-                elif "pro" in name.lower():
-                    pro_list.append(name)
-            # নতুন ভার্সন (3.x -> 2.5 -> 2.0) আগে রাখার জন্য রিভার্স সর্ট
+
+            lite_list.sort(reverse=True)
             flash_list.sort(reverse=True)
-            pro_list.sort(reverse=True)
-            discovered = flash_list[:4] + pro_list[:2]
-            print(f"[AI Discovery] Active models found: {discovered}")
+            discovered = (lite_list + flash_list)[:8]
+            print(f"[AI Discovery] Free-tier Flash models: {discovered}")
     except Exception as e:
         print(f"[AI Discovery Warn] {e}")
 
@@ -68,63 +89,83 @@ def _discover_active_gemini_models() -> list:
 
 
 def _call_gemini_rest(prompt: str) -> tuple[dict, str]:
-    """Gemini 3.0 + Auto-Model Discovery চেইন (আর কখনো 404 এররে আটকাবে না)।"""
+    """আগে প্রমাণিত ফ্রি Flash-Lite/Latest মডেল ট্রাই করে, তারপর ডিসকভার্ড Flash মডেল।"""
     if not GEMINI_API_KEY:
         return {}, "Missing GEMINI_API_KEY"
 
     seed_models = [
-        GEMINI_PRIMARY_MODEL,
-        "gemini-3.0-flash",
-        "gemini-3.0-flash-preview",
-        GEMINI_FALLBACK_MODEL
+        "gemini-flash-lite-latest",
+        "gemini-flash-latest"
     ]
-    models_to_try = []
-    for m_name in seed_models:
-        if m_name and m_name not in models_to_try:
-            models_to_try.append(m_name)
+    extra = [m for m in _discover_active_gemini_models() if m not in seed_models]
+    models_to_try = seed_models + extra
 
-    def _try_list(mlist: list) -> tuple[dict, str]:
-        last_err = "No models tried"
-        for model_name in mlist:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
-            payload = {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {
-                    "temperature": 0.3,
-                    "responseMimeType": "application/json"
-                }
+    last_err = "No models tried"
+    for model_name in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.25,
+                "maxOutputTokens": 2048,
+                "responseMimeType": "application/json"
             }
-            try:
-                res = requests.post(url, json=payload, timeout=25)
-                if res.status_code == 200:
-                    body = res.json()
-                    cands = body.get("candidates") or []
-                    if cands:
-                        parts = (cands[0].get("content") or {}).get("parts") or []
-                        raw_text = "".join(p.get("text", "") for p in parts)
-                        parsed = _extract_json_block(raw_text)
-                        if parsed:
-                            print(f"[AI Success] Model: {model_name}")
-                            return parsed, model_name
-                    last_err = f"{model_name}: Empty/Unparseable JSON"
-                else:
-                    err_snippet = res.text[:160].replace("\n", " ")
-                    last_err = f"{model_name} HTTP {res.status_code}: {err_snippet}"
-                    print(f"[AI Retry] {last_err}")
-            except Exception as e:
-                last_err = f"{model_name} Exception: {e}"
+        }
+        try:
+            res = requests.post(url, json=payload, timeout=25)
+            if res.status_code == 200:
+                raw_text = _extract_gemini_text(res.json())
+                parsed = _extract_json_block(raw_text)
+                if parsed:
+                    print(f"[AI Success] Gemini Model: {model_name}")
+                    return parsed, model_name
+                snippet = raw_text[:180].replace("\n", " ")
+                last_err = f"{model_name} HTTP 200 ParseFail: {snippet}"
+                print(f"[AI Parse Warn] {last_err}")
+            else:
+                err_snippet = res.text[:160].replace("\n", " ")
+                last_err = f"{model_name} HTTP {res.status_code}: {err_snippet}"
                 print(f"[AI Retry] {last_err}")
-        return {}, last_err
+        except Exception as e:
+            last_err = f"{model_name} Exception: {e}"
+            print(f"[AI Retry] {last_err}")
 
-    parsed, info = _try_list(models_to_try)
-    if parsed:
-        return parsed, info
+    return {}, last_err
 
-    # প্রাইমারি মডেলগুলো ফেইল করলে Google-এর লাইভ মডেল লিস্ট থেকে অটো-ডিসকভার করে ট্রাই করবে
-    extra = [m for m in _discover_active_gemini_models() if m not in models_to_try]
-    if extra:
-        return _try_list(extra)
-    return {}, info
+
+def _call_groq_backup(prompt: str) -> tuple[dict, str]:
+    """অপশনাল চিরস্থায়ী ব্যাকআপ: GitHub Secrets-এ GROQ_API_KEY থাকলে Gemini ফেইল করলেই অটোমেটিক চলবে।"""
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not groq_key:
+        return {}, "GROQ_API_KEY not set"
+
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {groq_key}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "model": "llama-3.3-70b-versatile",
+        "messages": [
+            {"role": "system", "content": "Return ONLY valid JSON matching the requested schema."},
+            {"role": "user", "content": prompt}
+        ],
+        "temperature": 0.25,
+        "max_tokens": 1800,
+        "response_format": {"type": "json_object"}
+    }
+    try:
+        res = requests.post(url, headers=headers, json=payload, timeout=25)
+        if res.status_code == 200:
+            content = ((res.json().get("choices") or [{}])[0].get("message") or {}).get("content", "")
+            parsed = _extract_json_block(content)
+            if parsed:
+                print("[AI Success] Backup Engine: Groq llama-3.3-70b-versatile")
+                return parsed, "groq/llama-3.3-70b-versatile"
+            return {}, f"Groq ParseFail: {content[:140]}"
+        return {}, f"Groq HTTP {res.status_code}: {res.text[:140]}"
+    except Exception as e:
+        return {}, f"Groq Exception: {e}"
 
 
 def _build_dynamic_fallback(match: dict, weather: dict, center: dict = None, market_flow_str: str = "") -> dict:
@@ -166,11 +207,9 @@ def _build_dynamic_fallback(match: dict, weather: dict, center: dict = None, mar
     )
     flow_line = market_flow_str or f"{t1} বনাম {t2} ওপেনিং মার্কেট স্থিতিশীল; টসের পর লাইভ অডস ভেরিফাই হবে।"
 
-    # টেস্ট ম্যাচের জন্য আলাদা ৫-দিনের ব্যাকআপ লজিক
     if fmt == "TEST":
         rain_days = int(weather.get("test_rain_days", 0))
         toss_pref = "Bat First" if any(k in pitch.lower() for k in ["spin", "slow", "flat", "batting"]) else "Bowl First"
-        trap_call = "Bowl First" if toss_pref == "Bat First" else "Bat First"
         min_req = round(100.0 / max(15.0, (max(56.0, base_prob + 4.0) - MIN_VALUE_EDGE)), 2)
         rain_note = (
             f"৫ দিনে {rain_days} দিন বৃষ্টির ঝুঁকি থাকায় Draw হওয়ার সম্ভাবনা বেশি।"
@@ -202,7 +241,6 @@ def _build_dynamic_fallback(match: dict, weather: dict, center: dict = None, mar
             "key_risk": "সকালের সেশনে নতুন বলে দ্রুত ৩–৪ উইকেট পড়ে যাওয়া বা বৃষ্টির কারণে ওভার নষ্ট হওয়া।"
         }
 
-    # T20 / HUNDRED / ODI ব্যাকআপ লজিক
     fmt_lbl = "১০০-বল" if fmt == "HUNDRED" else ("৫০-ওভার ODI" if fmt == "ODI" else "২০-ওভার T20")
     par_margin = 18 if fmt == "ODI" else 8
 
@@ -281,7 +319,7 @@ def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage
         odds_line += f" | Draw @ {match['open_draw_odds']}"
 
     prompt = f"""
-You are an elite quantitative cricket analyst. Analyze this match and return ONLY valid JSON matching the exact schema below. Write all explanatory text in natural, concise Bengali (keep cricket terms like Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Draw in English).
+You are an elite quantitative cricket analyst. Analyze this match and return ONLY valid JSON matching the exact schema below. Write all explanatory text in natural, concise Bengali (keep cricket terms like Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Draw in English). Do NOT use double quotes inside Bengali string values.
 
 FORMAT RULE:
 - {format_rules}
@@ -328,8 +366,12 @@ RETURN EXACT JSON SCHEMA:
 
     parsed, info = _call_gemini_rest(prompt)
     if not parsed:
-        print(f"[AI Fallback Used] Reason: {info}")
-        return fallback
+        g_parsed, g_info = _call_groq_backup(prompt)
+        if g_parsed:
+            parsed, info = g_parsed, g_info
+        else:
+            print(f"[AI Fallback Used] Gemini: {info} | Groq: {g_info}")
+            return fallback
 
     result = dict(fallback)
     result["ai_ok"] = True
