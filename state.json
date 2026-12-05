@@ -49,9 +49,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796469634,
+      "last_poll_ts": 1796469925,
       "last_inn_count": 2,
-      "last_overs": 17.0,
+      "last_overs": 18.0,
       "pre_toss_fav": "PS-W",
       "pre_toss_prob": 53.0
     },
@@ -88,7 +88,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 05, 12:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -105,7 +105,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "EAW",
+      "pre_toss_prob": 53.0
     },
     {
       "match_id": "5375b756-6c8c-4750-9388-b2c1a171d8d7",
