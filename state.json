@@ -144,7 +144,7 @@
       "state": "Preview",
       "pre_toss_sent": true,
       "post_toss_sent": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -157,9 +157,9 @@
       "sniper_odds": null,
       "sniper_prob": 52.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796482526,
+      "last_poll_ts": 1796482845,
       "last_inn_count": 1,
-      "last_overs": 4.2,
+      "last_overs": 4.5,
       "pre_toss_fav": "ABD",
       "pre_toss_prob": 54.8
     }
