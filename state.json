@@ -103,7 +103,7 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796564126,
+      "last_poll_ts": 1796564428,
       "last_inn_count": 2,
       "last_overs": 21.0,
       "pre_toss_fav": "ENGL",
@@ -157,7 +157,7 @@
       "sniper_odds": null,
       "sniper_prob": 57.6,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796564126,
+      "last_poll_ts": 1796564428,
       "last_inn_count": 2,
       "last_overs": 20.0,
       "pre_toss_fav": "MIE",
@@ -196,7 +196,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 06, 14:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -213,7 +213,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "DV",
+      "pre_toss_prob": 56.9
     }
   ],
   "history": {
