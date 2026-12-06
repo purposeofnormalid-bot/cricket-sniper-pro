@@ -142,7 +142,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 06, 10:00 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -159,7 +159,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "MIE",
+      "pre_toss_prob": 54.8
     },
     {
       "match_id": "6ffc45c2-44d1-4d1f-82e9-6e9b2de74680",
