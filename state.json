@@ -88,7 +88,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 07, 11:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -105,7 +105,12 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_t1_odds": 5.5,
+      "pre_toss_t2_odds": 1.14,
+      "pre_toss_draw_odds": null,
+      "pre_toss_fav": "RSA",
+      "pre_toss_prob": 82.8
     },
     {
       "match_id": "a6d588de-7f31-4732-b3e6-35474463538c",
