@@ -362,6 +362,85 @@ def _match_top_line(m: dict) -> str:
     return f"🏏 <b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> <code>({_fmt_badge(m.get('format', 'T20'))})</code>"
 
 
+def _lab_pick_str(team: str, side: str) -> str:
+    if side == "BUF":
+        return "—"
+    tag = "(Edge)" if side == "EDGE" else "(Need)"
+    t = (team or "TBA").strip()[:4]
+    return f"{t} {tag}" if len(t) <= 3 else f"{t}{tag}"
+
+
+def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
+    """Experimental Toss Lab: Idea 1 monospace terminal table (M1 Dew + M2 Swing) + expandable rules."""
+    fmt = m.get("format", "T20")
+    series_low = (m.get("series") or "").lower()
+    is_league = any(
+        k in series_low for k in [
+            "league", "ipl", "wpl", "bbl", "wbbl", "bpl", "psl",
+            "cpl", "sa20", "ilt20", "hundred", "mlc", "lpl", "smash"
+        ]
+    )
+    lab_cat = "LEAGUE" if is_league else "INTL"
+
+    edge_team = (ai.get("toss_edge_team") or m.get("t1") or "T1").strip()
+    needs_team = (ai.get("needs_toss_team") or m.get("t2") or "T2").strip()
+
+    # Method 1: Dew Spread (Priority 1)
+    spread = float(weather.get("dew_spread", 3.5) or 3.5)
+    dew_val = f"{spread:.1f}°C"
+    if spread < 7.0:
+        m1_tag, m1_side, m1_team = "(<7)", "NEED", needs_team
+    elif spread >= 8.0:
+        m1_tag, m1_side, m1_team = "(8+)", "EDGE", edge_team
+    else:
+        m1_tag, m1_side, m1_team = "(Bf)", "BUF", ""
+    m1_data = f"{dew_val} {m1_tag}" if len(dew_val) <= 5 else f"{dew_val}{m1_tag}"
+
+    # Method 2: Asymmetric Swing Tier (Priority 2)
+    dew_tag = weather.get("dew_tag", "Moderate Dew")
+    chase_pct = int(m.get("chase_pct", 54))
+    if fmt == "TEST":
+        dyn_swing = 4.5 if weather.get("test_rain_days", 0) <= 1 else 2.5
+    else:
+        dew_factor = 3.5 if "High" in dew_tag else (1.5 if "Moderate" in dew_tag else 0.0)
+        dyn_swing = round(max(1.5, min(8.5, abs(chase_pct - 50) * 0.35 + dew_factor)), 1)
+
+    if dyn_swing < 2.0:
+        m2_tag, m2_side, m2_team = "(Lo)", "NEED", needs_team
+    elif dyn_swing < 4.0:
+        m2_tag, m2_side, m2_team = "(Md)", "EDGE", edge_team
+    else:
+        m2_tag, m2_side, m2_team = "(Hi)", "EDGE", edge_team
+    m2_data = f"+{dyn_swing:.1f}% {m2_tag}"
+
+    # Combined Sync Verdict
+    if m1_side == "BUF":
+        sync_line = f"SYNC ➔ ⚪ M2 LEAD: {m2_team}"
+    elif m1_team == m2_team:
+        sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
+    else:
+        sync_line = f"SYNC ➔ 🟡 SPLIT • Dew: {m1_team}"
+
+    sep = "─" * 30
+    table_lines = [
+        f"🧪 TOSS LAB • [{lab_cat}]",
+        sep,
+        f"{'METHOD':<9}{'DATA':<11}PICK",
+        sep,
+        f"{'M1 Dew':<9}{m1_data:<11}{_lab_pick_str(m1_team, m1_side)}",
+        f"{'M2 Swing':<9}{m2_data:<11}{_lab_pick_str(m2_team, m2_side)}",
+        sep,
+        sync_line
+    ]
+    pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
+    rules_box = (
+        "<blockquote expandable>📖 <b>ᴛᴏss ʟᴀʙ ʀᴜʟᴇs</b>\n"
+        "• <b>M1 Dew:</b> <code>&lt;7.0°C</code> ➔ Needs | <code>7.0–7.9°C</code> ➔ Buffer | <code>&gt;=8.0°C</code> ➔ Edge\n"
+        "• <b>M2 Swing:</b> <code>&lt;2.0%</code> (Lo) ➔ Needs | <code>2.0–3.9%</code> (Md) &amp; <code>&gt;=4.0%</code> (Hi) ➔ Edge</blockquote>"
+    )
+    return f"{pre_box}\n{rules_box}"
+
+
 # ==================== ৮টি প্রো-লেভেল টেলিগ্রাম HTML অ্যালার্ট কার্ড ====================
 
 def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
@@ -413,6 +492,7 @@ def format_pre_toss_blueprint(m: dict, weather: dict, ai: dict) -> str:
     te_block = _format_numbered_points(ai["toss_edge"])
     nt_block = _format_numbered_points(ai["needs_toss_more"])
     h_ai = "✅" if ai.get("ai_ok") else "⚠️"
+    toss_lab_block = _build_toss_lab_block(m, weather, ai)
 
     if fmt == "TEST":
         w_line = f"💧 <i>Day-1 Rain <code>{weather['rain_pct']}%</code> • 5-Day Rain: <code>{weather.get('test_rain_days', 0)}/5</code> days • 1st Inn Par <code>{m['par_score']}</code> • {esc(ai['pitch_type'])}</i>"
@@ -431,6 +511,7 @@ def format_pre_toss_blueprint(m: dict, weather: dict, ai: dict) -> str:
         f"<blockquote>⚡ <b><u>3-GATE SNIPER TRIGGER</u> (টসের পর স্নাইপারের শর্ত)</b>\n"
         f"• <b>FIRE:</b> <i>{esc(ai['trigger_fire'])}</i>\n"
         f"• <b>DROP:</b> <i>{esc(ai['trigger_drop'])}</i></blockquote>\n\n"
+        f"{toss_lab_block}\n\n"
         f"Health: Venue ✅ | Weather ✅ | Odds Flow ✅ | AI {h_ai}"
     )
 
