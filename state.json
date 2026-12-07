@@ -103,9 +103,9 @@
       "sniper_odds": 1.14,
       "sniper_prob": 81.8,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796650528,
+      "last_poll_ts": 1796650830,
       "last_inn_count": 1,
-      "last_overs": 29.4,
+      "last_overs": 31.4,
       "pre_toss_t1_odds": 5.5,
       "pre_toss_t2_odds": 1.14,
       "pre_toss_draw_odds": null,
@@ -145,7 +145,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 07, 14:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -162,7 +162,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "GG",
+      "pre_toss_prob": 54.8
     }
   ],
   "history": {
