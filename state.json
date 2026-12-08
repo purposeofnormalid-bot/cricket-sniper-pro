@@ -88,7 +88,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 08, 03:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -105,7 +105,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "EAW",
+      "pre_toss_prob": 54.8
     },
     {
       "match_id": "19a26f1a-5a73-4c83-bc1d-5d1e06debc44",
