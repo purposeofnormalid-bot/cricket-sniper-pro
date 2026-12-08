@@ -363,15 +363,13 @@ def _match_top_line(m: dict) -> str:
 
 
 def _lab_pick_str(team: str, side: str) -> str:
-    if side == "BUF":
-        return "—"
     tag = "(Edge)" if side == "EDGE" else "(Need)"
     t = (team or "TBA").strip()[:4].rstrip("-")
     return f"{t} {tag}" if len(t) <= 3 else f"{t}{tag}"
 
 
 def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
-    """Experimental Toss Lab: Auto-detects [LEAGUE] (Normal Dew) vs [INTL • REV] (Reverse Dew)."""
+    """Experimental Toss Lab: Strict 8°C cutoff — [LEAGUE] (Normal Dew) vs [INTL • REV] (Reverse Dew)."""
     fmt = m.get("format", "T20")
     series_blob = f"{m.get('series') or ''} {m.get('desc') or ''}".lower()
     is_league = any(
@@ -385,21 +383,19 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
     edge_team = (ai.get("toss_edge_team") or m.get("t1") or "T1").strip()
     needs_team = (ai.get("needs_toss_team") or m.get("t2") or "T2").strip()
 
-    # Method 1: Dew Spread (Priority 1 — Normal for LEAGUE, Reverse for INTL)
+    # Method 1: Dew Spread (Priority 1 — Strict 8.0°C cutoff, no buffer)
     spread = float(weather.get("dew_spread", 3.5) or 3.5)
     dew_val = f"{spread:.1f}°C"
-    if spread < 7.0:
+    if spread < 8.0:
         if is_league:
-            m1_tag, m1_side, m1_team = "(<7)", "NEED", needs_team
+            m1_tag, m1_side, m1_team = "(<8)", "NEED", needs_team
         else:
-            m1_tag, m1_side, m1_team = "(<7)", "EDGE", edge_team
-    elif spread >= 8.0:
+            m1_tag, m1_side, m1_team = "(<8)", "EDGE", edge_team
+    else:
         if is_league:
             m1_tag, m1_side, m1_team = "(8+)", "EDGE", edge_team
         else:
             m1_tag, m1_side, m1_team = "(8+)", "NEED", needs_team
-    else:
-        m1_tag, m1_side, m1_team = "(Bf)", "BUF", ""
     m1_data = f"{dew_val} {m1_tag}" if len(dew_val) <= 5 else f"{dew_val}{m1_tag}"
 
     # Method 2: Asymmetric Swing Tier (Priority 2 — Same for both LEAGUE & INTL)
@@ -419,10 +415,8 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
         m2_tag, m2_side, m2_team = "(Hi)", "EDGE", edge_team
     m2_data = f"+{dyn_swing:.1f}% {m2_tag}"
 
-    # Combined Sync Verdict
-    if m1_side == "BUF":
-        sync_line = f"SYNC ➔ ⚪ M2 LEAD: {m2_team}"
-    elif m1_side == m2_side:
+    # Combined Sync Verdict (No buffer — only DOUBLE SYNC or SPLIT)
+    if m1_side == m2_side:
         sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
     else:
         sync_line = f"SYNC ➔ 🟡 SPLIT • Dew: {m1_team}"
@@ -441,8 +435,8 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
     pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
     rules_box = (
         "<blockquote expandable>📖 <b>ᴛᴏss ʟᴀʙ ʀᴜʟᴇs (LEAGUE vs INTL)</b>\n"
-        "• <b>M1 Dew (League):</b> <code>&lt;7°C</code> ➔ Need | <code>8°C+</code> ➔ Edge <i>(7–7.9°C Buf)</i>\n"
-        "• <b>M1 Dew (Intl):</b> <i>League-এর ঠিক উল্টো</i> (<code>&lt;7°C</code> ➔ Edge | <code>8°C+</code> ➔ Need)\n"
+        "• <b>M1 Dew (League):</b> <code>&lt;8°C</code> ➔ Need | <code>8°C+</code> ➔ Edge\n"
+        "• <b>M1 Dew (Intl):</b> <i>League-এর ঠিক উল্টো</i> (<code>&lt;8°C</code> ➔ Edge | <code>8°C+</code> ➔ Need)\n"
         "• <b>M2 Swing (Both):</b> <code>&lt;2%</code> Lo ➔ Need | <code>2%+</code> Md/Hi ➔ Edge</blockquote>"
     )
     return f"{pre_box}\n{rules_box}"
