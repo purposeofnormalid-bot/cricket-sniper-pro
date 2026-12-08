@@ -143,7 +143,7 @@
       "status": "Match starts at Dec 08, 14:30 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
+      "post_toss_sent": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -153,11 +153,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "DC",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 52.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796738443,
+      "last_poll_ts": 1796738726,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "DC",
@@ -719,7 +719,7 @@
     "fired": 0,
     "wins": 0,
     "losses": 0,
-    "dropped": 7,
+    "dropped": 8,
     "net_units": 0.0
   }
 }
