@@ -120,9 +120,9 @@ def compute_dls_projection(runs: int, wickets: int, overs: float, adap_par: int,
     if eff_mult >= 1.08 and rpb < par_rpb:
         accel_note = "🚀 Launchpad Alert: শুরু ধীর হলেও হাতে উইকেট বেশি—ডেথ ওভারে দ্রুত অ্যাক্সিলারেশন সম্ভব।"
     elif eff_mult >= 1.08:
-        accel_note = "🔥 High Acceleration: রান রেট ও উইকেট দুটোই শক্ত—শেষ দিকে বড় স্কোরের সম্ভাবনা।"
+        accel_note = "🔥 High Acceleration: রান রেট ও উইকেট দুটোই শক্ত—শেষ দিকে বড় স্কোরের সম্ভাবনা।"
     elif eff_mult <= 0.86:
-        accel_note = "⚠️ Collapse Drag: দ্রুত উইকেট হারানোয় পরের ওভারগুলোতে রান রেট কমার ঝুঁকি।"
+        accel_note = "⚠️ Collapse Drag: দ্রুত উইকেট হারানোয় পরের ওভারগুলোতে রান রেট কমার ঝুঁকি।"
     else:
         accel_note = "⚖️ Steady Phase Pace: উইকেট ও রান রেট স্বাভাবিক ছন্দে আছে।"
 
@@ -172,7 +172,7 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
 
     gate1_pass = False
     gate1_soft = False
-    g1_note = "টস ডেটা এখনো ফিডে আপডেট হয়নি।"
+    g1_note = "টস ডেটা এখনো ফিডে আপডেট হয়নি।"
     toss_delta = 0.0
 
     if toss_winner:
@@ -188,38 +188,38 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
             elif won_toss:
                 gate1_pass = True
                 toss_delta = dyn_swing
-                g1_note = f"{toss_winner} টস জিতে কন্ডিশন অনুযায়ী {toss_dec.upper()} নিয়েছে (+{dyn_swing}%)।"
+                g1_note = f"{toss_winner} টস জিতে কন্ডিশন অনুযায়ী {toss_dec.upper()} নিয়েছে (+{dyn_swing}%)।"
             else:
                 gate1_pass = False
                 toss_delta = -dyn_swing
-                g1_note = f"{toss_winner} টস জিতে {toss_dec.upper()} নেওয়ায় Day 1-এর টস-এজ ওদের দিকে গেছে (-{dyn_swing}%)।"
+                g1_note = f"{toss_winner} টস জিতে {toss_dec.upper()} নেওয়ায় Day 1-এর টস-এজ ওদের দিকে গেছে (-{dyn_swing}%)।"
         else:
             if won_toss:
                 gate1_pass = True
                 toss_delta = round(dyn_swing * (0.65 if is_heavy_fav else 1.0), 1)
-                g1_note = f"{toss_winner} টস জিতে সঠিক সিদ্ধান্ত ({toss_dec.upper()}) নিয়েছে (+{toss_delta}%)।"
+                g1_note = f"{toss_winner} টস জিতে সঠিক সিদ্ধান্ত ({toss_dec.upper()}) নিয়েছে (+{toss_delta}%)।"
             elif "bat" in toss_dec and "High" in dew_tag:
                 gate1_pass = True
                 toss_delta = dyn_swing
-                g1_note = f"High Dew-এর রাতে {toss_winner} ভুল করে Bat First নিয়েছে—{fav_team} চেজিং ট্র্যাপ এজ পেয়েছে (+{toss_delta}%)।"
+                g1_note = f"High Dew-এর রাতে {toss_winner} ভুল করে Bat First নিয়েছে—{fav_team} চেজিং ট্র্যাপ এজ পেয়েছে (+{toss_delta}%)।"
             elif "bat" in toss_dec and chase_pct >= 55:
                 gate1_pass = True
                 toss_delta = dyn_swing
-                g1_note = f"চেজিং-ফ্রেন্ডলি মাঠে ({chase_pct}%) {toss_winner} আগে ব্যাটিং নেওয়ায় {fav_team} চেজিং এজ পেয়েছে (+{toss_delta}%)।"
+                g1_note = f"চেজিং-ফ্রেন্ডলি মাঠে ({chase_pct}%) {toss_winner} আগে ব্যাটিং নেওয়ায় {fav_team} চেজিং এজ পেয়েছে (+{toss_delta}%)।"
             else:
                 toss_delta = -round(dyn_swing * (0.65 if is_heavy_fav else 1.0), 1)
                 if not high_bias:
                     gate1_soft = True
                     if is_heavy_fav:
-                        g1_note = f"{toss_winner} টস জিতে {toss_dec.upper()} নেওয়ায় ফেভারিটের প্রি-টস টস-এজ কিছুটা কমেছে ({toss_delta}%), তবে পিচ নিউট্রাল।"
+                        g1_note = f"{toss_winner} টস জিতে {toss_dec.upper()} নেওয়ায় ফেভারিটের প্রি-টস টস-এজ কিছুটা কমেছে ({toss_delta}%), তবে পিচ নিউট্রাল।"
                     else:
-                        g1_note = f"{toss_winner} টস জিতে {toss_dec.upper()} নিয়েছে ({toss_delta}%)—পিচ নিউট্রাল হওয়ায় বড় EV ভ্যালু থাকলে B+ চেক চালু থাকবে।"
+                        g1_note = f"{toss_winner} টস জিতে {toss_dec.upper()} নিয়েছে ({toss_delta}%)—পিচ নিউট্রাল হওয়ায় বড় EV ভ্যালু থাকলে B+ চেক চালু থাকবে।"
                 else:
-                    g1_note = f"হাই-বায়াস পিচে {toss_winner} টস জিতে {toss_dec.upper()} নেওয়ায় কন্ডিশন অ্যাডভান্টেজ ওদের হাতে গেছে ({toss_delta}%)।"
+                    g1_note = f"হাই-বায়াস পিচে {toss_winner} টস জিতে {toss_dec.upper()} নেওয়ায় কন্ডিশন অ্যাডভান্টেজ ওদের হাতে গেছে ({toss_delta}%)।"
 
     xi_delta = float(ai_data.get("xi_impact_delta", 0.0))
     gate2_pass = (xi_delta >= -2.5)
-    g2_note = "মূল প্লেয়াররা সবাই খেলছে, কোনো ইনজুরি শক নেই।" if gate2_pass else f"মূল একাদশে বড় ঘাটতি ({xi_delta:+}%)।"
+    g2_note = "মূল প্লেয়াররা সবাই খেলছে, কোনো ইনজুরি শক নেই।" if gate2_pass else f"মূল একাদশে বড় ঘাটতি ({xi_delta:+}%)।"
 
     steam_pct = 0.0
     steam_delta = 0.0
@@ -283,7 +283,7 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
         elif gate2_pass and decimal_odds <= 1.38 and fav_prob >= 70.0:
             dip_entry = True
             tier = "DIP"
-            g3_note = f"হেভি ফেভারিট অডস খুব কম (<code>@{decimal_odds}</code>, EV <code>{ev_pct:+}%</code>)—প্রি-ম্যাচ এড়িয়ে লাইভ ডিপ টার্গেট <code>{dip_target_odds}+</code>।"
+            g3_note = f"হেভি ফেভারিট অডস খুব কম (<code>@{decimal_odds}</code>, EV <code>{ev_pct:+}%</code>)—প্রি-ম্যাচ এড়িয়ে লাইভ ডিপ টার্গেট <code>{dip_target_odds}+</code>।"
         else:
             steam_warn = " (উল্টোদিকে ভারী Drift সনাক্ত)" if steam_delta < 0 else ""
             g3_note = f"EV অপর্যাপ্ত (Model <code>{fav_prob}%</code> vs Market <code>{market_prob}% @ {decimal_odds}</code>, EV <code>{ev_pct:+}%</code>; দরকার <code>{min_target_odds}+</code>){steam_warn}।"
@@ -291,20 +291,20 @@ def evaluate_three_gates(match: dict, center: dict, ai_data: dict, odds_data: di
         if gate1_pass and gate2_pass and fav_prob >= (55.0 if fmt == "TEST" else 58.0):
             manual_check = True
             tier = "MANUAL"
-            g3_note = f"API-তে লাইভ অডস নেই—ম্যানুয়াল চেক চালু (App-এ ন্যূনতম টার্গেট অডস <code>{min_target_odds}+</code>)।"
+            g3_note = f"API-তে লাইভ অডস নেই—ম্যানুয়াল চেক চালু (App-এ ন্যূনতম টার্গেট অডস <code>{min_target_odds}+</code>)।"
         else:
-            g3_note = "লাইভ অডস ফিড নেই এবং টস/প্রোবাবিলিটি শর্ত অপূর্ণ থাকায় স্কিপ।"
+            g3_note = "লাইভ অডস ফিড নেই এবং টস/প্রোবাবিলিটি শর্ত অপূর্ণ থাকায় স্কিপ।"
 
     fired = tier in ("A+", "B+")
 
     if tier == "A+":
         why_txt = f"৩টি গেট ও EV (+{ev_pct}%) পাস করেছে—{g1_note}"
     elif tier == "B+":
-        why_txt = f"নিউট্রাল পিচে মার্কেট ওভার-রিঅ্যাক্ট করায় বড় ভ্যালু এজ (EV +{ev_pct}%) তৈরি হয়েছে।"
+        why_txt = f"নিউট্রাল পিচে মার্কেট ওভার-রিঅ্যাক্ট করায় বড় ভ্যালু এজ (EV +{ev_pct}%) তৈরি হয়েছে।"
     elif tier == "MANUAL":
-        why_txt = f"Gate 1 ও Gate 2 পাস করেছে ({fav_team} {fav_prob}%), তাই অ্যাপে চেক করার জন্য ম্যানুয়াল টার্গেট অডস দেওয়া হলো।"
+        why_txt = f"Gate 1 ও Gate 2 পাস করেছে ({fav_team} {fav_prob}%), তাই অ্যাপে চেক করার জন্য ম্যানুয়াল টার্গেট অডস দেওয়া হলো।"
     elif tier == "DIP":
-        why_txt = f"{fav_team} ({fav_prob}%) শক্তিশালী হলেও প্রি-ম্যাচ অডস (@{decimal_odds}) খুব কম। লাইভে শুরুতে ১–২ উইকেট পড়ে অডস {dip_target_odds}+ হলে এন্ট্রি নেওয়ার প্ল্যান।"
+        why_txt = f"{fav_team} ({fav_prob}%) শক্তিশালী হলেও প্রি-ম্যাচ অডস (@{decimal_odds}) খুব কম। লাইভে শুরুতে ১–২ উইকেট পড়ে অডস {dip_target_odds}+ হলে এন্ট্রি নেওয়ার প্ল্যান।"
     elif not gate1_pass and not gate1_soft:
         next_step = "ইনিংস শেষে বা Stumps-এ" if fmt == "TEST" else "1st Innings Break-এ"
         why_txt = f"Gate 1 (Toss Trigger) ফেইল—{g1_note} এখন কোনো বেট নেই, সরাসরি {next_step} নতুন কল আসবে।"
@@ -362,14 +362,114 @@ def _match_top_line(m: dict) -> str:
     return f"🏏 <b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> <code>({_fmt_badge(m.get('format', 'T20'))})</code>"
 
 
+# ==================== TOSS LAB HELPERS (ASCII BOX + HOME DETECTION) ====================
+
+_COUNTRY_VENUES = [
+    ("namibia", ("namibia", "windhoek")),
+    ("oman", ("oman", "muscat", "al amerat")),
+    ("nepal", ("nepal", "kirtipur", "tribhuvan", "kathmandu", "mulpani", "pokhara")),
+    ("pakistan", ("pakistan", "lahore", "gaddafi", "karachi", "rawalpindi", "multan", "faisalabad", "peshawar", "quetta", "islamabad", "niaz stadium")),
+    ("south africa", ("south africa", "cape town", "newlands", "paarl", "boland", "johannesburg", "wanderers", "centurion", "supersport", "durban", "kingsmead", "gqeberha", "port elizabeth", "st george's park", "st georges park", "bloemfontein", "mangaung", "east london", "buffalo park", "potchefstroom", "benoni", "kimberley", "pretoria")),
+    ("west indies", ("west indies", "dominica", "roseau", "windsor park", "barbados", "bridgetown", "kensington oval", "trinidad", "port of spain", "tarouba", "brian lara", "queen's park", "jamaica", "kingston", "sabina park", "guyana", "providence", "georgetown", "antigua", "north sound", "sir vivian", "st lucia", "gros islet", "daren sammy", "grenada", "st vincent", "kingstown", "arnos vale", "st kitts", "basseterre", "warner park")),
+    ("india", ("india", "mumbai", "wankhede", "pune", "delhi", "kolkata", "eden gardens", "chennai", "chepauk", "bengaluru", "bangalore", "chinnaswamy", "hyderabad", "uppal", "ahmedabad", "narendra modi", "mohali", "chandigarh", "dharamsala", "lucknow", "jaipur", "guwahati", "indore", "nagpur", "rajkot", "ranchi", "visakhapatnam", "thiruvananthapuram", "cuttack", "kanpur", "vadodara", "navi mumbai", "dy patil", "brabourne", "raipur", "mullanpur")),
+    ("australia", ("australia", "melbourne", "mcg", "sydney", "scg", "perth", "optus", "waca", "brisbane", "gabba", "adelaide", "hobart", "bellerive", "canberra", "manuka", "geelong", "gold coast", "carrara", "cairns", "darwin", "townsville", "launceston", "north sydney")),
+    ("england", ("england", "wales", "london", "lord's", "lords", "oval", "birmingham", "edgbaston", "manchester", "old trafford", "leeds", "headingley", "nottingham", "trent bridge", "southampton", "rose bowl", "utilita", "cardiff", "sophia gardens", "bristol", "chester-le-street", "durham", "taunton", "chelmsford", "hove", "derby", "leicester", "worcester", "northampton", "canterbury")),
+    ("new zealand", ("new zealand", "auckland", "eden park", "wellington", "basin reserve", "sky stadium", "christchurch", "hagley", "hamilton", "seddon", "mount maunganui", "bay oval", "napier", "mclean park", "dunedin", "university oval", "nelson", "saxton", "queenstown", "tauranga")),
+    ("bangladesh", ("bangladesh", "dhaka", "mirpur", "shere bangla", "chattogram", "chittagong", "zahur ahmed", "sylhet", "khulna", "fatullah", "bogura", "cox's bazar")),
+    ("sri lanka", ("sri lanka", "colombo", "premadasa", "ssc", "p sara", "kandy", "pallekele", "galle", "hambantota", "dambulla", "rangiri")),
+    ("zimbabwe", ("zimbabwe", "harare", "bulawayo", "queens sports")),
+    ("ireland", ("ireland", "dublin", "malahide", "clontarf", "belfast", "stormont")),
+    ("scotland", ("scotland", "edinburgh", "grange", "aberdeen", "dundee", "glasgow")),
+    ("netherlands", ("netherlands", "amstelveen", "rotterdam", "the hague", "voorburg", "utrecht", "deventer")),
+    ("uae", ("uae", "united arab emirates", "dubai", "abu dhabi", "sheikh zayed", "sharjah", "ajman")),
+    ("usa", ("usa", "united states", "dallas", "grand prairie", "new york", "nassau", "lauderhill", "florida", "morrisville", "houston", "los angeles")),
+    ("canada", ("canada", "toronto", "king city", "maple leaf", "vancouver", "montreal")),
+]
+
+_COUNTRY_SHORT_CODES = {
+    "india": {"ind", "ina", "ind-a", "indw", "ind-w"},
+    "south africa": {"rsa", "rsaw", "rsa-w", "sa", "sa-a", "saw", "sa-w"},
+    "australia": {"aus", "ausw", "aus-w", "aus-a"},
+    "england": {"eng", "engw", "eng-w", "eaw", "engl"},
+    "new zealand": {"nz", "nzw", "nz-w", "nz-a"},
+    "pakistan": {"pak", "pakw", "pak-w", "pak-a"},
+    "bangladesh": {"ban", "banw", "ban-w", "ban-a"},
+    "sri lanka": {"sl", "slw", "sl-w", "sl-a"},
+    "west indies": {"wi", "wiw", "wi-w", "wi-a"},
+    "nepal": {"nep", "nepw", "nep-w", "nep-a"},
+    "zimbabwe": {"zim", "zimw", "zim-w", "zim-a"},
+    "ireland": {"ire", "irew", "ire-w", "ire-a"},
+    "scotland": {"sco", "scow", "sco-w"},
+    "netherlands": {"ned", "nedw", "ned-w"},
+    "uae": {"uae", "uaew", "uae-w"},
+    "oman": {"oma", "omn"},
+    "usa": {"usa", "usaw", "usa-w"},
+    "canada": {"can", "canw"},
+    "namibia": {"nam", "namw"},
+}
+
+
+def _team_matches_country(short_code: str, full_name: str, country: str) -> bool:
+    f_low = (full_name or "").strip().lower()
+    s_low = (short_code or "").strip().lower()
+    if country in f_low:
+        return True
+    if country == "uae" and "united arab emirates" in f_low:
+        return True
+    if country == "usa" and "united states" in f_low:
+        return True
+    return s_low in _COUNTRY_SHORT_CODES.get(country, set())
+
+
+def _is_same_team(a: str, b: str, m: dict) -> bool:
+    a_l, b_l = (a or "").strip().lower(), (b or "").strip().lower()
+    if not a_l or not b_l:
+        return False
+    if a_l == b_l:
+        return True
+    t1_set = {(m.get("t1") or "").lower(), (m.get("t1_full") or "").lower()}
+    t2_set = {(m.get("t2") or "").lower(), (m.get("t2_full") or "").lower()}
+    return (a_l in t1_set and b_l in t1_set) or (a_l in t2_set and b_l in t2_set)
+
+
+def _detect_home_team(m: dict, edge_team: str, needs_team: str) -> str | None:
+    venue = (m.get("venue") or "").lower()
+    if not venue:
+        return None
+    host_country = None
+    for country, keywords in _COUNTRY_VENUES:
+        if any(k in venue for k in keywords):
+            host_country = country
+            break
+    if not host_country:
+        return None
+
+    t1_is_home = _team_matches_country(m.get("t1", ""), m.get("t1_full", ""), host_country)
+    t2_is_home = _team_matches_country(m.get("t2", ""), m.get("t2_full", ""), host_country)
+    if t1_is_home == t2_is_home:
+        return None
+
+    raw_home = m.get("t1") if t1_is_home else m.get("t2")
+    if _is_same_team(raw_home, edge_team, m):
+        return edge_team
+    if _is_same_team(raw_home, needs_team, m):
+        return needs_team
+    return raw_home
+
+
 def _lab_pick_str(team: str, side: str) -> str:
-    tag = "(Edge)" if side == "EDGE" else "(Need)"
-    t = (team or "TBA").strip()[:4].rstrip("-")
-    return f"{t} {tag}" if len(t) <= 3 else f"{t}{tag}"
+    tag_map = {"EDGE": "Edge", "NEED": "Need", "HOME": "Home"}
+    tag = tag_map.get(side, "Pick")
+    t = (team or "TBA").strip().replace("-", "")[:4]
+    return f"{t} ({tag})"
 
 
 def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
-    """Experimental Toss Lab: Strict 8°C cutoff — [LEAGUE] (Normal Dew) vs [INTL • REV] (Reverse Dew)."""
+    """
+    Toss Lab (ASCII Box Format, 34-char width for clean mobile rendering):
+    - [LEAGUE]: M1 Dew (Lead, 8.0°C cutoff) + M2 Swing (Support, 2.0% cutoff)
+    - [INTL]:   M1 Swing (Lead, 4.0% cutoff) + M2 Home Team (Support, Neutral fallback)
+    """
     fmt = m.get("format", "T20")
     series_blob = f"{m.get('series') or ''} {m.get('desc') or ''}".lower()
     is_league = any(
@@ -378,27 +478,11 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
             "cpl", "sa20", "ilt20", "hundred", "mlc", "lpl", "smash"
         ]
     )
-    lab_header = "🧪 TOSS LAB • [LEAGUE]" if is_league else "🧪 TOSS LAB • [INTL • REV]"
 
     edge_team = (ai.get("toss_edge_team") or m.get("t1") or "T1").strip()
     needs_team = (ai.get("needs_toss_team") or m.get("t2") or "T2").strip()
 
-    # Method 1: Dew Spread (Priority 1 — Strict 8.0°C cutoff, no buffer)
-    spread = float(weather.get("dew_spread", 3.5) or 3.5)
-    dew_val = f"{spread:.1f}°C"
-    if spread < 8.0:
-        if is_league:
-            m1_tag, m1_side, m1_team = "(<8)", "NEED", needs_team
-        else:
-            m1_tag, m1_side, m1_team = "(<8)", "EDGE", edge_team
-    else:
-        if is_league:
-            m1_tag, m1_side, m1_team = "(8+)", "EDGE", edge_team
-        else:
-            m1_tag, m1_side, m1_team = "(8+)", "NEED", needs_team
-    m1_data = f"{dew_val} {m1_tag}" if len(dew_val) <= 5 else f"{dew_val}{m1_tag}"
-
-    # Method 2: Asymmetric Swing Tier (Priority 2 — Same for both LEAGUE & INTL)
+    # Shared Swing Calculation
     dew_tag = weather.get("dew_tag", "Moderate Dew")
     chase_pct = int(m.get("chase_pct", 54))
     if fmt == "TEST":
@@ -407,37 +491,75 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
         dew_factor = 3.5 if "High" in dew_tag else (1.5 if "Moderate" in dew_tag else 0.0)
         dyn_swing = round(max(1.5, min(8.5, abs(chase_pct - 50) * 0.35 + dew_factor)), 1)
 
-    if dyn_swing < 2.0:
-        m2_tag, m2_side, m2_team = "(Lo)", "NEED", needs_team
-    elif dyn_swing < 4.0:
-        m2_tag, m2_side, m2_team = "(Md)", "EDGE", edge_team
-    else:
-        m2_tag, m2_side, m2_team = "(Hi)", "EDGE", edge_team
-    m2_data = f"+{dyn_swing:.1f}% {m2_tag}"
+    if is_league:
+        lab_header = "🧪 TOSS LAB • [LEAGUE]"
+        spread = float(weather.get("dew_spread", 3.5) or 3.5)
+        m1_label = "M1 Dew"
+        m1_data = f"{spread:.1f}°C"
+        if spread < 8.0:
+            m1_side, m1_team = "NEED", needs_team
+        else:
+            m1_side, m1_team = "EDGE", edge_team
 
-    # Combined Sync Verdict (No buffer — only DOUBLE SYNC or SPLIT)
-    if m1_side == m2_side:
-        sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
-    else:
-        sync_line = f"SYNC ➔ 🟡 SPLIT • Dew: {m1_team}"
+        m2_label = "M2 Swg"
+        m2_data = f"+{dyn_swing:.1f}%"
+        if dyn_swing < 2.0:
+            m2_side, m2_team = "NEED", needs_team
+        else:
+            m2_side, m2_team = "EDGE", edge_team
 
-    sep = "─" * 30
+        m1_pick = _lab_pick_str(m1_team, m1_side)
+        m2_pick = _lab_pick_str(m2_team, m2_side)
+
+        if _is_same_team(m1_team, m2_team, m):
+            sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
+        else:
+            sync_line = f"SYNC ➔ 🟡 SPLIT • Lead: {m1_team}"
+    else:
+        lab_header = "🧪 TOSS LAB • [INTL • TEST]" if fmt == "TEST" else "🧪 TOSS LAB • [INTL]"
+        m1_label = "M1 Swg"
+        m1_data = f"+{dyn_swing:.1f}%"
+        if dyn_swing < 4.0:
+            m1_side, m1_team = "NEED", needs_team
+        else:
+            m1_side, m1_team = "EDGE", edge_team
+        m1_pick = _lab_pick_str(m1_team, m1_side)
+
+        m2_label = "M2 Hom"
+        home_team = _detect_home_team(m, edge_team, needs_team)
+        if home_team:
+            m2_data = "Home"
+            m2_pick = _lab_pick_str(home_team, "HOME")
+            if _is_same_team(m1_team, home_team, m):
+                sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
+            else:
+                sync_line = f"SYNC ➔ 🟡 SPLIT • Lead: {m1_team}"
+        else:
+            m2_data = "Neutral"
+            m2_pick = "N/A"
+            sync_line = f"SYNC ➔ 🔵 M1 LEAD: {m1_team}"
+
+    border = "+--------+---------+-------------+"
+
+    def _row(c1: str, c2: str, c3: str) -> str:
+        return f"| {c1:<6} |{c2:^9}|{c3:^13}|"
+
     table_lines = [
         lab_header,
-        sep,
-        f"{'METHOD':<9}{'DATA':<11}PICK",
-        sep,
-        f"{'M1 Dew':<9}{m1_data:<11}{_lab_pick_str(m1_team, m1_side)}",
-        f"{'M2 Swing':<9}{m2_data:<11}{_lab_pick_str(m2_team, m2_side)}",
-        sep,
+        border,
+        _row("Method", "Data", "Pick"),
+        border,
+        _row(m1_label, m1_data, m1_pick),
+        _row(m2_label, m2_data, m2_pick),
+        border,
         sync_line
     ]
     pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
     rules_box = (
         "<blockquote expandable>📖 <b>ᴛᴏss ʟᴀʙ ʀᴜʟᴇs (LEAGUE vs INTL)</b>\n"
-        "• <b>M1 Dew (League):</b> <code>&lt;8°C</code> ➔ Need | <code>8°C+</code> ➔ Edge\n"
-        "• <b>M1 Dew (Intl):</b> <i>League-এর ঠিক উল্টো</i> (<code>&lt;8°C</code> ➔ Edge | <code>8°C+</code> ➔ Need)\n"
-        "• <b>M2 Swing (Both):</b> <code>&lt;2%</code> Lo ➔ Need | <code>2%+</code> Md/Hi ➔ Edge</blockquote>"
+        "• <b>League:</b> M1 Dew (8°C কম Need, 8°C+ Edge) | M2 Swing (2% কম Need, 2%+ Edge)\n"
+        "• <b>Intl:</b> M1 Swing (4% কম Need, 4%+ Edge) | M2 Home Team\n"
+        "• <b>Lead:</b> দুটো এক হলে Double Sync; আলাদা হলে সবসময় M1 লিড করবে।</blockquote>"
     )
     return f"{pre_box}\n{rules_box}"
 
@@ -453,7 +575,7 @@ def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
             f"📅 <b><u>DAILY CRICKET SCHEDULE</u> • <code>{esc(date_str)}</code></b>\n"
             f"Tier-1 Matches: <code>0</code> | Health: {health_bar}\n\n"
             f"😴 <i>আজ কোনো ইন্টারন্যাশনাল সিরিজ বা মেজর ফ্র্যাঞ্চাইজি ম্যাচ নেই।</i>\n\n"
-            f"<blockquote>🔒 <i>Zero-Credit Gate Active: অফ-আওয়ারে <code>0</code> ক্রেডিট খরচ হবে।</i></blockquote>"
+            f"<blockquote>🔒 <i>Zero-Credit Gate Active: অফ-আওয়ারে <code>0</code> ক্রেডিট খরচ হবে।</i></blockquote>"
         )
 
     lines = [
@@ -617,7 +739,7 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
         call_box = (
             f"<blockquote>🔵 <b><u>HEAVY FAVORITE • LIVE DIP-ENTRY PLAN</u> (<code>0.0u</code> Pre-Match)</b>\n"
             f"• <b>Pre-Match Skip:</b> <b>{esc(gate['pick']).upper()}</b> <code>@{gate['decimal_odds']}</code>-এ কোনো ভ্যালু নেই।\n"
-            f"• <b>Live Entry Target:</b> খেলা শুরুর পর পাওয়ারপ্লেতে উইকেট পড়ে অডস <b><u>{gate['dip_target_odds']}+</u></b> হলে ➔ ✅ <b>DIP ENTRY (<code>1.0u</code>)</b>\n"
+            f"• <b>Live Entry Target:</b> খেলা শুরুর পর পাওয়ারপ্লেতে উইকেট পড়ে অডস <b><u>{gate['dip_target_odds']}+</u></b> হলে ➔ ✅ <b>DIP ENTRY (<code>1.0u</code>)</b>\n"
             f"• <b>Model Prob:</b> <code>{gate['fav_prob']}%</code></blockquote>"
         )
     else:
@@ -692,9 +814,9 @@ def format_session_alert(m: dict, inn1: dict, weather: dict, stage_title: str = 
         if on_track:
             status_box = f"<blockquote>📈 <b><u>Sniper Status: ON TRACK ✅</u></b> — <i>অ্যাক্সিলারেশন ধরে প্রজেক্টেড স্কোর (<code>{mid_p}</code> vs Par <code>{adap_par}</code>) <b>{esc(pick)}</b>-এর পক্ষেই আছে।</i></blockquote>"
         else:
-            status_box = f"<blockquote>⚠️ <b><u>Sniper Status: BEHIND PAR ⚠️</u></b> — <i>প্রজেক্টেড স্কোর (<code>{mid_p}</code>) প্রত্যাশার চেয়ে ভিন্ন দিকে যাচ্ছে; <b>{esc(pick)}</b> চাপে আছে।</i></blockquote>"
+            status_box = f"<blockquote>⚠️ <b><u>Sniper Status: BEHIND PAR ⚠️</u></b> — <i>প্রজেক্টেড স্কোর (<code>{mid_p}</code>) প্রত্যাশার চেয়ে ভিন্ন দিকে যাচ্ছে; <b>{esc(pick)}</b> চাপে আছে।</i></blockquote>"
     else:
-        status_box = f"<blockquote>👀 <b><u>Sniper Status: WATCHING FOR BREAK SNIPER</u></b> — <i>প্রজেক্টেড স্কোর (<code>{mid_p}</code> vs Par <code>{adap_par}</code>) দেখে 1st Innings Break-এ সেকেন্ড চান্স ও ম্যানুয়াল অডস চেক করা হবে।</i></blockquote>"
+        status_box = f"<blockquote>👀 <b><u>Sniper Status: WATCHING FOR BREAK SNIPER</u></b> — <i>প্রজেক্টেড স্কোর (<code>{mid_p}</code> vs Par <code>{adap_par}</code>) দেখে 1st Innings Break-এ সেকেন্ড চান্স ও ম্যানুয়াল অডস চেক করা হবে।</i></blockquote>"
 
     return (
         f"{_match_top_line(m)}\n"
@@ -743,12 +865,12 @@ def format_innings_break(m: dict, inn1: dict, odds: dict, weather: dict) -> tupl
 
     if chase_prob >= defend_prob:
         break_pick, break_prob = chasing_team, chase_prob
-        reason_txt = f"টার্গেট (<code>{target}</code>) Adaptive Par (<code>{blended_par}</code>)-এর চেয়ে <code>{max(0, blended_par - target)}</code> রান কম, সাথে ২য় ইনিংসে {esc(weather['dew_tag'])}।"
-        risk_txt = f"পাওয়ারপ্লেতে {esc(chasing_team)}-এর টপ-অর্ডার ধসে যাওয়া।"
+        reason_txt = f"টার্গেট (<code>{target}</code>) Adaptive Par (<code>{blended_par}</code>)-এর চেয়ে <code>{max(0, blended_par - target)}</code> রান কম, সাথে ২য় ইনিংসে {esc(weather['dew_tag'])}।"
+        risk_txt = f"পাওয়ারপ্লেতে {esc(chasing_team)}-এর টপ-অর্ডার ধসে যাওয়া।"
     else:
         break_pick, break_prob = defending_team, defend_prob
-        reason_txt = f"বোর্ডে বড় টার্গেট (<code>{target}</code>) যা Adaptive Par (<code>{blended_par}</code>)-এর চেয়ে <code>{target - blended_par}</code> রান বেশি।"
-        risk_txt = f"শুরুতে {esc(chasing_team)} উইকেট না হারিয়ে দ্রুত রান তুলে ফেলা।"
+        reason_txt = f"বোর্ডে বড় টার্গেট (<code>{target}</code>) যা Adaptive Par (<code>{blended_par}</code>)-এর চেয়ে <code>{target - blended_par}</code> রান বেশি।"
+        risk_txt = f"শুরুতে {esc(chasing_team)} উইকেট না হারিয়ে দ্রুত রান তুলে ফেলা।"
 
     odds_str = (
         f"{esc(m['t1'])} <code>{odds['t1_odds']}</code> vs {esc(m['t2'])} <code>{odds['t2_odds']}</code>"
@@ -771,7 +893,7 @@ def format_innings_break(m: dict, inn1: dict, odds: dict, weather: dict) -> tupl
             )
         else:
             winner_line = f"⚠️ <b><u>HEDGE / RISK ALERT:</u></b> {esc(break_pick)} Ahead (<code>{break_prob}%</code>)"
-            box_html = f"<blockquote>⚠️ <b><u>SNIPER WARNING:</u></b> <i>১ম ইনিংসের পর সমীকরণ ঘুরে গেছে ({reason_txt})। নতুন এন্ট্রি এড়িয়ে চলো।</i></blockquote>"
+            box_html = f"<blockquote>⚠️ <b><u>SNIPER WARNING:</u></b> <i>১ম ইনিংসের পর সমীকরণ ঘুরে গেছে ({reason_txt})। নতুন এন্ট্রি এড়িয়ে চলো।</i></blockquote>"
     else:
         pick_odds = (odds["t1_odds"] if break_pick == m["t1"] else odds["t2_odds"]) if odds.get("odds_available") else None
         if break_prob >= 62.0 and pick_odds and pick_odds >= min_break_odds:
@@ -793,7 +915,7 @@ def format_innings_break(m: dict, inn1: dict, odds: dict, weather: dict) -> tupl
             )
         else:
             winner_line = f"⚖️ <b>LEAN: {esc(break_pick)}</b> (<code>{break_prob}%</code>) — <i>No New Bet</i>"
-            box_html = f"<blockquote>⛔ <b><u>NO BREAK BET</u> (<code>0.0u</code>):</b> <i>{reason_txt} তবে পর্যাপ্ত EV ভ্যালু না থাকায় স্কিপ করা হলো।</i></blockquote>"
+            box_html = f"<blockquote>⛔ <b><u>NO BREAK BET</u> (<code>0.0u</code>):</b> <i>{reason_txt} তবে পর্যাপ্ত EV ভ্যালু না থাকায় স্কিপ করা হলো।</i></blockquote>"
 
     pp2_mid = round(target * (0.20 if fmt == "ODI" else (0.27 if fmt == "HUNDRED" else 0.30)))
     pp2_lbl = "10-Over PP" if fmt == "ODI" else ("25-Ball PP" if fmt == "HUNDRED" else "6-Over PP")
@@ -854,9 +976,9 @@ def format_second_innings_chase(m: dict, inn1: dict, inn2: dict, weather: dict) 
     mom_block = f"{mom_line}\n" if mom_line else ""
 
     if launchpad_bonus >= 3.5 and crr < rrr:
-        pace_note = "🚀 হাতে যথেষ্ট উইকেট থাকায় শেষ ওভারে অ্যাক্সিলারেশন করে চেজ ধরার ভালো সুযোগ আছে।"
+        pace_note = "🚀 হাতে যথেষ্ট উইকেট থাকায় শেষ ওভারে অ্যাক্সিলারেশন করে চেজ ধরার ভালো সুযোগ আছে।"
     elif wkts_now >= 4:
-        pace_note = "⚠️ মিডল অর্ডার চাপে—আর ১–২ উইকেট পড়লেই চেজ থেমে যেতে পারে।"
+        pace_note = "⚠️ মিডল অর্ডার চাপে—আর ১–২ উইকেট পড়লেই চেজ থেমে যেতে পারে।"
     else:
         pace_note = "⚖️ চেজিং গতি ও উইকেট ব্যালেন্সড আছে।"
 
@@ -865,11 +987,11 @@ def format_second_innings_chase(m: dict, inn1: dict, inn2: dict, weather: dict) 
         pick_chasing = (pick.lower() in chasing_team.lower()) or (chasing_team.lower() in pick.lower())
         live_pick_prob = chase_prob if pick_chasing else defend_prob
         if live_pick_prob >= 55.0:
-            box_html = f"<blockquote>📈 <b><u>2ND-INNINGS SNIPER STATUS: ON TRACK ✅</u></b> — <i><b>{esc(pick)}</b> এখন <code>{live_pick_prob}%</code> চান্সে এগিয়ে (CRR <code>{crr}</code> vs RRR <code>{rrr}</code>)।</i></blockquote>"
+            box_html = f"<blockquote>📈 <b><u>2ND-INNINGS SNIPER STATUS: ON TRACK ✅</u></b> — <i><b>{esc(pick)}</b> এখন <code>{live_pick_prob}%</code> চান্সে এগিয়ে (CRR <code>{crr}</code> vs RRR <code>{rrr}</code>)।</i></blockquote>"
         else:
-            box_html = f"<blockquote>⚠️ <b><u>2ND-INNINGS SNIPER ALERT ⚠️</u></b> — <i>সমীকরণ চাপে পড়েছে (CRR <code>{crr}</code> vs RRR <code>{rrr}</code>); <b>{esc(pick)}</b>-এর চান্স কমে <code>{live_pick_prob}%</code>।</i></blockquote>"
+            box_html = f"<blockquote>⚠️ <b><u>2ND-INNINGS SNIPER ALERT ⚠️</u></b> — <i>সমীকরণ চাপে পড়েছে (CRR <code>{crr}</code> vs RRR <code>{rrr}</code>); <b>{esc(pick)}</b>-এর চান্স কমে <code>{live_pick_prob}%</code>।</i></blockquote>"
     else:
-        box_html = f"<blockquote>📊 <b><u>LIVE CHASE PULSE</u>:</b> <i>{esc(chasing_team)}-এর জয়ের জন্য শেষ <code>{balls_rem}</code> বলে <code>{runs_needed}</code> রান দরকার (RRR <code>{rrr}</code>)।</i></blockquote>"
+        box_html = f"<blockquote>📊 <b><u>LIVE CHASE PULSE</u>:</b> <i>{esc(chasing_team)}-এর জয়ের জন্য শেষ <code>{balls_rem}</code> বলে <code>{runs_needed}</code> রান দরকার (RRR <code>{rrr}</code>)।</i></blockquote>"
 
     prog_lbl = f"{bowled} BALLS" if fmt == "HUNDRED" else f"{inn2['overs']} OV"
     return (
@@ -898,9 +1020,9 @@ def format_test_update(m: dict, center: dict, weather: dict, event_title: str) -
     if len(innings) == 2:
         diff = innings[1]["runs"] - innings[0]["runs"]
         if diff >= 0:
-            lead_note = f"<b>{esc(innings[1]['team'])}</b> এগিয়ে আছে <code>+{diff}</code> রানে।"
+            lead_note = f"<b>{esc(innings[1]['team'])}</b> এগিয়ে আছে <code>+{diff}</code> রানে।"
         else:
-            lead_note = f"<b>{esc(innings[0]['team'])}</b> এগিয়ে আছে <code>+{abs(diff)}</code> রানে।"
+            lead_note = f"<b>{esc(innings[0]['team'])}</b> এগিয়ে আছে <code>+{abs(diff)}</code> রানে।"
     elif len(innings) >= 3:
         t_a = innings[0]["team"]
         sum_a = sum(inn["runs"] for inn in innings if inn["team"] == t_a)
@@ -913,7 +1035,7 @@ def format_test_update(m: dict, center: dict, weather: dict, event_title: str) -
             chasing_tot = sum_a if chasing == t_a else sum_b
             opp_tot = sum_b if chasing == t_a else sum_a
             need = max(0, (opp_tot - chasing_tot) + 1)
-            lead_note = f"🎯 <b>4th Innings Chase:</b> <b>{esc(chasing)}</b>-এর জয়ের জন্য আরও <code>{need}</code> রান দরকার (হাতে <code>{10 - innings[3]['wickets']}</code> উইকেট)।"
+            lead_note = f"🎯 <b>4th Innings Chase:</b> <b>{esc(chasing)}</b>-এর জয়ের জন্য আরও <code>{need}</code> রান দরকার (হাতে <code>{10 - innings[3]['wickets']}</code> উইকেট)।"
 
     return (
         f"{_match_top_line(m)}\n"
