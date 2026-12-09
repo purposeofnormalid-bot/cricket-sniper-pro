@@ -142,7 +142,7 @@
       "open_draw_odds": 6.25,
       "status": "Match starts at Dec 09, 02:20 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -159,7 +159,12 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_t1_odds": 1.7,
+      "pre_toss_t2_odds": 3.1,
+      "pre_toss_draw_odds": 6.0,
+      "pre_toss_fav": "AUS",
+      "pre_toss_prob": 54.6
     },
     {
       "match_id": "3caaa2bd-10fc-42dc-9371-dcf0d4f5afc1",
