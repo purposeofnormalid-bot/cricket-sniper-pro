@@ -199,7 +199,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 09, 04:15 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -216,7 +216,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "INA",
+      "pre_toss_prob": 53.4
     },
     {
       "match_id": "fc7f7d9f-bcb7-4877-a556-094a9057cddb",
