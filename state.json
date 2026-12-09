@@ -97,7 +97,7 @@
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
-      "post_match_sent": false,
+      "post_match_sent": true,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
@@ -106,9 +106,9 @@
       "sniper_odds": null,
       "sniper_prob": null,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796841039,
-      "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_poll_ts": 1796841325,
+      "last_inn_count": 2,
+      "last_overs": 20.0
     }
   ],
   "history": {
