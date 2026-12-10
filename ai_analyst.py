@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import time
 import requests
 from config import GEMINI_API_KEY, MIN_MODEL_PROB, MIN_VALUE_EDGE
 
@@ -59,7 +60,7 @@ def _discover_active_gemini_models() -> list:
         res = requests.get(url, timeout=15)
         if res.status_code == 200:
             models = res.json().get("models") or []
-            lite_list, flash_list = [], []
+            flash_list, lite_list = [], []
             for m in models:
                 methods = m.get("supportedGenerationMethods") or []
                 name = (m.get("name") or "").replace("models/", "")
@@ -68,13 +69,13 @@ def _discover_active_gemini_models() -> list:
                     continue
                 if any(b in n_low for b in banned):
                     continue
-                if "lite" in n_low or "latest" in n_low:
+                if "lite" in n_low:
                     lite_list.append(name)
                 else:
                     flash_list.append(name)
-            lite_list.sort(reverse=True)
             flash_list.sort(reverse=True)
-            discovered = (lite_list + flash_list)[:8]
+            lite_list.sort(reverse=True)
+            discovered = (flash_list + lite_list)[:8]
             print(f"[AI Discovery] Free-tier Flash models: {discovered}")
     except Exception as e:
         print(f"[AI Discovery Warn] {e}")
@@ -87,7 +88,14 @@ def _call_gemini_rest(prompt: str) -> tuple[dict, str]:
     if not GEMINI_API_KEY:
         return {}, "Missing GEMINI_API_KEY"
 
-    seed_models = ["gemini-flash-lite-latest", "gemini-flash-latest"]
+    seed_models = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest"
+    ]
     extra = [m for m in _discover_active_gemini_models() if m not in seed_models]
     models_to_try = seed_models + extra
 
@@ -115,6 +123,8 @@ def _call_gemini_rest(prompt: str) -> tuple[dict, str]:
             else:
                 last_err = f"{model_name} HTTP {res.status_code}: {res.text[:160].replace(chr(10), ' ')}"
                 print(f"[AI Retry] {last_err}")
+                if res.status_code in (429, 503):
+                    time.sleep(1.2)
         except Exception as e:
             last_err = f"{model_name} Exception: {e}"
             print(f"[AI Retry] {last_err}")
@@ -184,7 +194,6 @@ def compute_pre_toss_math(match: dict, weather: dict) -> dict:
 
     dog_base = round(max(8.0, (100.0 - market_draw) - base_prob), 1)
 
-    # ডায়নামিক টস সুইং (Delta_toss)
     if fmt == "TEST":
         toss_pref = "Bat First" if any(k in pitch_low for k in ["spin", "slow", "flat", "batting"]) else "Bowl First"
         trap_call = "Bowl First" if toss_pref == "Bat First" else "Bat First"
@@ -200,7 +209,6 @@ def compute_pre_toss_math(match: dict, weather: dict) -> dict:
             toss_pref, trap_call = "Bat First", "Bowl First"
         high_bias = ("High" in dew_tag) or (chase_pct >= 58) or (chase_pct <= 42)
 
-    # একতরফা ম্যাচে হেভি ফেভারিটের ওপর টস সুইং কম, আন্ডারডগের ওপর তুলনামূলক বেশি (Asymmetric)
     if base_prob >= 72.0:
         fav_swing = round(max(1.5, raw_swing * 0.65), 1)
         dog_swing = round(max(2.5, raw_swing * 1.15), 1)
@@ -215,7 +223,6 @@ def compute_pre_toss_math(match: dict, weather: dict) -> dict:
     is_heavy_fav = bool((fav_odds and fav_odds <= 1.38) or base_prob >= 72.0)
     is_one_sided = bool((fav_odds and fav_odds <= 1.55) or base_prob >= 62.0)
 
-    # EV >= +7% এর জন্য ন্যূনতম টার্গেট অডস
     min_target_odds = round(1.07 / max(0.20, (fav_proj / 100.0)), 2)
     dip_target_odds = round(max(1.38, (1.06 / max(0.20, (base_prob / 100.0)))), 2)
 
@@ -244,7 +251,6 @@ def compute_pre_toss_math(match: dict, weather: dict) -> dict:
 
 
 def _build_synced_triggers(fav: str, dog: str, mm: dict, fmt: str) -> tuple[str, str]:
-    """Pre-Toss-এর FIRE ও DROP শর্তকে Post-Toss 3-Gate ও EV ম্যাথের সাথে ১০০% সিঙ্ক করে।"""
     toss_pref = mm["toss_pref"]
     trap_call = mm["trap_call"]
     min_odds = mm["min_target_odds"]
@@ -464,14 +470,12 @@ RETURN EXACT JSON SCHEMA:
     else:
         result["favored_team"] = mm["fav"]
 
-    # মার্কেট অ্যাঙ্করড ব্লেন্ডিং (হাই ফেভারিটে অযৌক্তিক ৭৬% ক্যাপ বাদ)
     try:
         ai_bp = float(parsed.get("base_win_prob", mm["base_prob"]))
         min_bp = 40.0 if fmt == "TEST" else 50.0
         max_bp = 90.0 if fmt != "TEST" else 80.0
         ai_bp = min(max_bp, max(min_bp, ai_bp))
         if mm["has_market"]:
-            # মার্কেট অডস থাকলে ৭০% মার্কেট অ্যাঙ্কর + ৩০% AI রিডিং
             result["base_win_prob"] = round((0.70 * mm["base_prob"]) + (0.30 * ai_bp), 1)
         else:
             result["base_win_prob"] = round(ai_bp, 1)
@@ -483,7 +487,6 @@ RETURN EXACT JSON SCHEMA:
     if parsed.get("needs_toss_team") in valid_teams:
         result["needs_toss_team"] = parsed["needs_toss_team"]
 
-    # স্মার্ট Needs-Toss গার্ড: একতরফা ম্যাচে ফেভারিট Toss-Proof হওয়ায় আন্ডারডগই লক হবে
     if mm["is_one_sided"]:
         result["toss_edge_team"] = mm["fav"]
         result["needs_toss_team"] = mm["dog"]
@@ -501,7 +504,6 @@ RETURN EXACT JSON SCHEMA:
 
     if isinstance(parsed.get("toss_edge"), list) and len(parsed["toss_edge"]) >= 2:
         te_clean = [str(x).strip() for x in parsed["toss_edge"][:4] if str(x).strip()]
-        # Asymmetric Toss Swing লাইনে যদি AI পার্সেন্টেজ বাদ দেয়, তবে কোড নিজেই আসল ম্যাথ বসিয়ে দেবে
         if len(te_clean) >= 2 and "%" not in te_clean[1]:
             te_clean[1] = (
                 f"Asymmetric Toss Swing: {mm['fav']} টস জিতে {mm['toss_pref']} নিলে +{mm['fav_swing']}% সুইং হয়ে "
@@ -513,7 +515,6 @@ RETURN EXACT JSON SCHEMA:
     if isinstance(parsed.get("needs_toss_more"), list) and len(parsed["needs_toss_more"]) >= 2:
         result["needs_toss_more"] = [str(x).strip() for x in parsed["needs_toss_more"][:3] if str(x).strip()]
 
-    # Pre-Toss FIRE/DROP শর্ত সবসময় আসল 3-Gate EV ম্যাথের সাথে ১০০% সিঙ্কড থাকবে
     fav_final = result["favored_team"]
     dog_final = t2 if fav_final == t1 else t1
     result["trigger_fire"], result["trigger_drop"] = _build_synced_triggers(fav_final, dog_final, mm, fmt)
