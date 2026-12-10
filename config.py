@@ -1,15 +1,31 @@
 import os
 
-# Loaded automatically from GitHub Secrets
+# RapidAPI (Cricbuzz) Auto-Rotation Pool
 RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
+RAPIDAPI_KEY_2 = os.getenv("RAPIDAPI_KEY_2", "").strip()
+RAPIDAPI_KEY_3 = os.getenv("RAPIDAPI_KEY_3", "").strip()
+RAPIDAPI_KEYS = list(dict.fromkeys(k for k in [RAPIDAPI_KEY, RAPIDAPI_KEY_2, RAPIDAPI_KEY_3] if k))
+
+# CricAPI Auto-Rotation Pool (3 active + 3 future slots ready)
 CRICAPI_KEY = os.getenv("CRICAPI_KEY", "").strip()
 CRICAPI_KEY_2 = os.getenv("CRICAPI_KEY_2", "").strip()
 CRICAPI_KEY_3 = os.getenv("CRICAPI_KEY_3", "").strip()
+CRICAPI_KEY_4 = os.getenv("CRICAPI_KEY_4", "").strip()
+CRICAPI_KEY_5 = os.getenv("CRICAPI_KEY_5", "").strip()
+CRICAPI_KEY_6 = os.getenv("CRICAPI_KEY_6", "").strip()
+CRICAPI_KEYS = list(dict.fromkeys(
+    k for k in [
+        CRICAPI_KEY, CRICAPI_KEY_2, CRICAPI_KEY_3,
+        CRICAPI_KEY_4, CRICAPI_KEY_5, CRICAPI_KEY_6
+    ] if k
+))
 
-# Auto-rotation pool for CricAPI keys
-CRICAPI_KEYS = list(dict.fromkeys(k for k in [CRICAPI_KEY, CRICAPI_KEY_2, CRICAPI_KEY_3] if k))
-
+# The Odds API Auto-Rotation Pool
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
+ODDS_API_KEY_2 = os.getenv("ODDS_API_KEY_2", "").strip()
+ODDS_API_KEY_3 = os.getenv("ODDS_API_KEY_3", "").strip()
+ODDS_API_KEYS = list(dict.fromkeys(k for k in [ODDS_API_KEY, ODDS_API_KEY_2, ODDS_API_KEY_3] if k))
+
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
