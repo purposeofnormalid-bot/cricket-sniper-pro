@@ -77,14 +77,14 @@ def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
         else:
             return (
                 f"{m['t1']} ({o1_open} ➔ {o1_now}, {np1}%) ও {m['t2']} ({o2_open} ➔ {o2_now}, {np2}%) "
-                f"ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
+                f"ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
             )
 
     if o1_now and o2_now:
         np1, np2, _ = devig_odds(o1_now, o2_now, curr_odds.get("draw_odds"))
         return f"প্রি-টস Match Winner Odds: {m['t1']} @ {o1_now} ({np1}%) vs {m['t2']} @ {o2_now} ({np2}%)।"
 
-    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
+    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
 
 
 def _max_window_seconds(fmt: str) -> int:
@@ -118,26 +118,26 @@ def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
         return elapsed < 2100
 
     if fmt == "ODI":
-        if not m.get("session_sent") and inn_cnt == 1 and 0.1 <= last_ov < 6.0 and elapsed < 600:
+        if not m.get("session_sent") and inn_cnt == 1 and 0.1 <= last_ov < 6.0 and elapsed < 480:
             return True
-        if m.get("session_sent") and not m.get("mid_session_sent") and inn_cnt == 1 and last_ov < 21.0 and elapsed < 720:
+        if m.get("session_sent") and not m.get("mid_session_sent") and inn_cnt == 1 and last_ov < 20.0 and elapsed < 600:
             return True
-        if m.get("mid_session_sent") and not m.get("innings_sent") and inn_cnt == 1 and last_ov < 44.0 and elapsed < 720:
+        if m.get("mid_session_sent") and not m.get("innings_sent") and inn_cnt == 1 and last_ov < 42.0 and elapsed < 600:
             return True
-        if m.get("innings_sent") and not m.get("chase_sent") and inn_cnt == 2 and 0.1 <= last_ov < 10.0 and elapsed < 600:
+        if m.get("innings_sent") and not m.get("chase_sent") and inn_cnt == 2 and 0.1 <= last_ov < 10.0 and elapsed < 480:
             return True
-        if m.get("chase_sent") and not m.get("post_match_sent") and inn_cnt == 2 and last_ov < 42.0 and elapsed < 720:
+        if m.get("chase_sent") and not m.get("post_match_sent") and inn_cnt == 2 and last_ov < 38.0 and elapsed < 480:
             return True
         return False
 
-    # T20 & Hundred: short cooldown only right after innings start so PP/Chase windows never get skipped
-    if not m.get("session_sent") and inn_cnt == 1 and 0.1 <= last_ov < 2.5 and elapsed < 240:
+    # T20 & Hundred: Ultra-fast polling — 0 cooldown after 15 ov (1st inn) and 12 ov (2nd inn)
+    if not m.get("session_sent") and inn_cnt == 1 and 0.1 <= last_ov < 2.5 and elapsed < 180:
         return True
-    if m.get("session_sent") and not m.get("innings_sent") and inn_cnt == 1 and last_ov < 15.5 and elapsed < 360:
+    if m.get("session_sent") and not m.get("innings_sent") and inn_cnt == 1 and last_ov < 15.0 and elapsed < 240:
         return True
-    if m.get("innings_sent") and not m.get("chase_sent") and inn_cnt == 2 and 0.1 <= last_ov < 2.5 and elapsed < 240:
+    if m.get("innings_sent") and not m.get("chase_sent") and inn_cnt == 2 and 0.1 <= last_ov < 2.5 and elapsed < 180:
         return True
-    if m.get("chase_sent") and not m.get("post_match_sent") and inn_cnt == 2 and last_ov < 15.5 and elapsed < 360:
+    if m.get("chase_sent") and not m.get("post_match_sent") and inn_cnt == 2 and last_ov < 12.0 and elapsed < 240:
         return True
     return False
 
@@ -458,14 +458,14 @@ def run():
                         state_changed = True
             continue
 
-        # Branch C: T20 & THE HUNDRED ROUTER (Widened windows so no session alert is ever skipped)
+        # Branch C: T20 & THE HUNDRED ROUTER
         if m.get("post_toss_sent") and not m.get("session_sent") and len(innings) >= 1:
             inn1 = innings[0]
             pp_min = 3.0 if fmt == "HUNDRED" else 3.5
-            if len(innings) >= 2 or inn1["overs"] > 18.0:
+            if len(innings) >= 2 or inn1["overs"] > 18.5:
                 m["session_sent"] = True
                 state_changed = True
-            elif pp_min <= inn1["overs"] <= 18.0 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
+            elif pp_min <= inn1["overs"] <= 18.5 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
                 weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
                 ttl = "1ST INNINGS 25-BALL PP REVIEW" if fmt == "HUNDRED" else "1ST INNINGS POWERPLAY REVIEW"
                 msg = format_session_alert(m, inn1, weather, stage_title=ttl)
@@ -477,7 +477,7 @@ def run():
             inn1 = innings[0]
             is_break = (
                 "innings break" in state_low
-                or (len(innings) == 2 and innings[1]["overs"] <= 18.0)
+                or (len(innings) == 2 and innings[1]["overs"] <= 18.5)
                 or (len(innings) == 1 and (inn1["overs"] >= 19.0 or inn1["wickets"] == 10))
             )
             if is_break and inn1["runs"] > 0:
@@ -498,10 +498,10 @@ def run():
 
         if m.get("innings_sent") and not m.get("chase_sent") and len(innings) == 2:
             inn1, inn2 = innings[0], innings[1]
-            if inn2["overs"] > 18.0:
+            if inn2["overs"] > 18.5:
                 m["chase_sent"] = True
                 state_changed = True
-            elif 4.0 <= inn2["overs"] <= 18.0 and (inn2["runs"] > 0 or inn2["wickets"] > 0):
+            elif 3.5 <= inn2["overs"] <= 18.5 and (inn2["runs"] > 0 or inn2["wickets"] > 0):
                 weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
                 msg = format_second_innings_chase(m, inn1, inn2, weather)
                 if send_telegram(msg):
