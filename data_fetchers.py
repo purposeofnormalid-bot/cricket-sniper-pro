@@ -276,24 +276,27 @@ def _parse_score_string(s_txt: str, short_t: str, full_t: str) -> list:
         part = part.strip()
         m = re.search(r"(\d+)(?:/(\d+))?(?:\s*\(([\d.]+))?", part)
         if m:
+            runs_v = int(m.group(1))
+            wkts_v = int(m.group(2)) if m.group(2) is not None else 10
+            ovs_v = float(m.group(3)) if m.group(3) else 0.0
+            if runs_v == 0 and wkts_v == 0 and ovs_v == 0.0:
+                continue
             out.append({
                 "team": short_t,
                 "team_full": full_t,
-                "runs": int(m.group(1)),
-                "wickets": int(m.group(2)) if m.group(2) is not None else 10,
-                "overs": float(m.group(3)) if m.group(3) else 0.0
+                "runs": runs_v,
+                "wickets": wkts_v,
+                "overs": ovs_v
             })
     return out
 
 
 def _get_espn_events(force_refresh: bool = False) -> list:
-    """Fetches live, recent & upcoming cricket fixtures from ESPNcricinfo public endpoints (0 API keys)."""
     if _ESPN_FEED_CACHE["loaded"] and not force_refresh:
         return _ESPN_FEED_CACHE["items"]
 
     events_by_id = {}
 
-    # Source A: ESPN Site Scorepanel (fast, structured competitions + venues + notes)
     sp = _espn_get("https://site.api.espn.com/apis/site/v2/sports/cricket/scorepanel")
     if sp:
         for grp in sp.get("scores", []):
@@ -346,14 +349,19 @@ def _get_espn_events(force_refresh: bool = False) -> list:
                     c_full = (c_team.get("displayName") or (t1_full if idx_c == 0 else t2_full)).strip()
                     for ls in (c_item.get("linescores") or []):
                         if ls.get("runs") is not None or ls.get("value") is not None:
+                            r_val = int(ls.get("runs") if ls.get("runs") is not None else (ls.get("value") or 0))
+                            w_val = int(ls.get("wickets") if ls.get("wickets") is not None else 10)
+                            o_val = float(ls.get("overs") or 0.0)
+                            if r_val == 0 and w_val == 0:
+                                continue
                             period_items.append((
                                 int(ls.get("period", idx_c + 1) or (idx_c + 1)),
                                 {
                                     "team": c_short,
                                     "team_full": c_full,
-                                    "runs": int(ls.get("runs") if ls.get("runs") is not None else (ls.get("value") or 0)),
-                                    "wickets": int(ls.get("wickets") if ls.get("wickets") is not None else 10),
-                                    "overs": float(ls.get("overs") or 0.0)
+                                    "runs": r_val,
+                                    "wickets": w_val,
+                                    "overs": o_val
                                 }
                             ))
                 if period_items:
@@ -381,7 +389,6 @@ def _get_espn_events(force_refresh: bool = False) -> list:
                     "innings": innings
                 }
 
-    # Source B: ESPN HS-Consumer Current Matches (catches extra tours/A-team games)
     hs = _espn_get("https://hs-consumer-api.espncricinfo.com/v1/pages/matches/current", {"lang": "en", "latest": "true"})
     if hs:
         for m in hs.get("matches", []):
@@ -477,7 +484,6 @@ def _find_espn_event(espn_id: str, t1: str, t2: str, t1_full: str, t2_full: str,
 
 
 def _fetch_espn_match_summary(espn_id: str, t1: str, t2: str, t1_full: str, t2_full: str) -> dict:
-    """Fetches detailed toss, Playing XI rosters, and innings scorecard from ESPN public summary endpoint."""
     data = _espn_get("https://site.api.espn.com/apis/site/v2/sports/cricket/summary", {"event": espn_id})
     if not data:
         return {}
@@ -519,14 +525,19 @@ def _fetch_espn_match_summary(espn_id: str, t1: str, t2: str, t1_full: str, t2_f
 
         for ls in (c_item.get("linescores") or []):
             if ls.get("runs") is not None or ls.get("value") is not None:
+                r_val = int(ls.get("runs") if ls.get("runs") is not None else (ls.get("value") or 0))
+                w_val = int(ls.get("wickets") if ls.get("wickets") is not None else 10)
+                o_val = float(ls.get("overs") or 0.0)
+                if r_val == 0 and w_val == 0:
+                    continue
                 period_items.append((
                     int(ls.get("period", idx_c + 1) or (idx_c + 1)),
                     {
                         "team": c_short or "BAT",
                         "team_full": c_full or "Team",
-                        "runs": int(ls.get("runs") if ls.get("runs") is not None else (ls.get("value") or 0)),
-                        "wickets": int(ls.get("wickets") if ls.get("wickets") is not None else 10),
-                        "overs": float(ls.get("overs") or 0.0)
+                        "runs": r_val,
+                        "wickets": w_val,
+                        "overs": o_val
                     }
                 ))
     if period_items:
@@ -780,6 +791,18 @@ def fetch_all_opening_odds(force_refresh: bool = False) -> list:
     return all_events
 
 
+def _squad_tier_tag(name: str) -> str:
+    """Separates Senior teams from A-teams, Lions, XI, and U19 squads."""
+    low = (name or "").lower()
+    if re.search(r"\b(a|lions)\b", low) or low.endswith("-a"):
+        return "A"
+    if re.search(r"\bxi\b", low) or low.endswith("-xi"):
+        return "XI"
+    if re.search(r"\bu19\b|under[- ]?19", low):
+        return "U19"
+    return "SENIOR"
+
+
 def _team_tokens(name: str) -> set:
     stop = {"women", "womens", "women's", "men", "mens", "cricket", "team", "club", "xi", "the", "a", "w", "inning", "innings", "lions"}
     words = re.findall(r"[a-z]+", (name or "").lower())
@@ -791,7 +814,13 @@ def _team_matches(target_full: str, candidate: str) -> bool:
     c_low = (candidate or "").lower().strip()
     if not t_low or not c_low:
         return False
-    if t_low in c_low or c_low in t_low:
+
+    t_tier = _squad_tier_tag(t_low)
+    c_tier = _squad_tier_tag(c_low)
+    if t_tier != c_tier:
+        return False
+
+    if t_low == c_low:
         return True
     t_toks = _team_tokens(t_low)
     c_toks = _team_tokens(c_low)
@@ -801,8 +830,8 @@ def _team_matches(target_full: str, candidate: str) -> bool:
 
 
 def _pair_key(t1_full: str, t2_full: str, fmt: str = "") -> tuple:
-    k1 = "_".join(sorted(_team_tokens(t1_full))) or t1_full.lower()[:6]
-    k2 = "_".join(sorted(_team_tokens(t2_full))) or t2_full.lower()[:6]
+    k1 = f"{'_'.join(sorted(_team_tokens(t1_full)))}_{_squad_tier_tag(t1_full)}"
+    k2 = f"{'_'.join(sorted(_team_tokens(t2_full)))}_{_squad_tier_tag(t2_full)}"
     w_tag = "W" if ("women" in f"{t1_full} {t2_full}".lower()) else "M"
     return tuple(sorted([k1, k2])) + (w_tag, fmt or "ANY")
 
@@ -1109,11 +1138,9 @@ def fetch_todays_matches() -> tuple[list, dict]:
     today_str = now_bdt.strftime("%Y-%m-%d")
     now_ts = int(time.time())
 
-    # 1. Primary: ESPNcricinfo Zero-Key Public Feed
     espn_items = _get_espn_events(force_refresh=True)
     espn_ok = _ESPN_FEED_CACHE["ok"]
 
-    # 2. Optional Fallback: CricAPI & RapidAPI (if any keys are active)
     cricbuzz_ok = False
     cricapi_ok = False
     cricapi_by_id = {}
@@ -1197,7 +1224,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
             now_ts=now_ts
         ))
 
-    # Fallback: Add any missing matches from RapidAPI Cricbuzz if keys are active
     if _has_active_rapid_key():
         for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
             data = _rapid_get(CRICBUZZ_HOST, endpoint)
@@ -1245,7 +1271,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
                             opening_events=opening_events, now_ts=now_ts
                         ))
 
-    # Fallback: Add any missing matches from CricAPI if keys are active
     for cs in cricscore_items:
         cid = str(cs.get("id") or "")
         start_ts = _parse_cricapi_ts(cs)
@@ -1369,7 +1394,7 @@ def fetch_match_center(
     match_ended = False
     resolved_format = expected_format
 
-    if not need_xi and expected_start_ts and now_ts < (expected_start_ts + 240):
+    if not need_xi and expected_start_ts and now_ts < (expected_start_ts + 180):
         return {
             "toss_winner": "",
             "toss_decision": "",
@@ -1384,7 +1409,6 @@ def fetch_match_center(
             "resolved_format": resolved_format
         }
 
-    # 1. Primary: ESPNcricinfo Public Feed (Zero-Key, auto-links existing matches by team/time)
     raw_espn_id = match_id.replace("espn_", "") if str(match_id).startswith("espn_") else ""
     espn_ev = _find_espn_event(raw_espn_id, t1, t2, t1_full, t2_full, expected_start_ts)
     if espn_ev:
@@ -1422,7 +1446,6 @@ def fetch_match_center(
             if espn_sum.get("xi_t2"):
                 xi_team2 = espn_sum["xi_t2"]
 
-    # 2. Optional Fallback: CricAPI (only if ESPN lacked data and active keys exist)
     if (not innings_data or not toss_winner) and _has_active_cricapi_key():
         ca_match = None
         cur_matches = _get_cricapi_current_matches()
@@ -1465,7 +1488,6 @@ def fetch_match_center(
                         toss_winner, toss_decision = _extract_toss_from_status(status)
                     break
 
-    # 3. Optional Fallback: RapidAPI Cricbuzz (only if keys are active and data still missing)
     effective_cb_id = cb_id or (match_id if str(match_id).isdigit() else "")
     if (not innings_data or not toss_winner) and _has_active_rapid_key():
         if not effective_cb_id:
