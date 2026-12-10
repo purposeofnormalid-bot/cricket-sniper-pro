@@ -106,7 +106,7 @@
       "sniper_odds": null,
       "sniper_prob": null,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796886321,
+      "last_poll_ts": 1796886626,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "BANW",
@@ -145,7 +145,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 10, 08:00 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -162,7 +162,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "ENGL",
+      "pre_toss_prob": 53.8
     },
     {
       "match_id": "f82d8970-5923-40c5-a58b-3219c29a38bc",
