@@ -231,7 +231,7 @@
     {
       "match_id": "espn_1564609",
       "espn_id": "1564609",
-      "cb_id": "",
+      "cb_id": "179424",
       "cricapi_id": "",
       "series": "Pakistan Women tour of West Indies 2026/27",
       "desc": "West Indies Women v Pakistan Women",
@@ -278,7 +278,7 @@
       "sniper_odds": null,
       "sniper_prob": null,
       "sniper_units": 0.0,
-      "last_poll_ts": 0,
+      "last_poll_ts": 1796939127,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "WI-W",
