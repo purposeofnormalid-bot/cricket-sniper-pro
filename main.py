@@ -300,9 +300,15 @@ def run():
                     state_changed = True
             continue
 
-        # Stage 2: CONFIRMED TOSS
+        # Stage 2: CONFIRMED TOSS (with 15-min post-start feed timeout fallback)
         if not m.get("post_toss_sent"):
-            toss_ready = bool(center.get("toss_winner")) or (len(innings) >= 1 and innings[0]["overs"] > 0)
+            is_rain_delay = any(k in status_low for k in ["rain", "wet outfield", "delayed by"])
+            feed_timeout = now_ts >= (start_ts + (2700 if is_rain_delay else 900))
+            toss_ready = (
+                bool(center.get("toss_winner"))
+                or (len(innings) >= 1 and innings[0]["overs"] > 0)
+                or feed_timeout
+            )
             if not toss_ready:
                 print(f"[Rain/Delay Wait] {m['t1']} vs {m['t2']} ({fmt}) — Waiting for toss.")
                 continue
