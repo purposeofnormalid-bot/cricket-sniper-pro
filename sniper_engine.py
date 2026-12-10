@@ -362,64 +362,7 @@ def _match_top_line(m: dict) -> str:
     return f"🏏 <b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> <code>({_fmt_badge(m.get('format', 'T20'))})</code>"
 
 
-# ==================== TOSS LAB HELPERS (ASCII BOX + HOME DETECTION) ====================
-
-_COUNTRY_VENUES = [
-    ("namibia", ("namibia", "windhoek")),
-    ("oman", ("oman", "muscat", "al amerat")),
-    ("nepal", ("nepal", "kirtipur", "tribhuvan", "kathmandu", "mulpani", "pokhara")),
-    ("pakistan", ("pakistan", "lahore", "gaddafi", "karachi", "rawalpindi", "multan", "faisalabad", "peshawar", "quetta", "islamabad", "niaz stadium")),
-    ("south africa", ("south africa", "cape town", "newlands", "paarl", "boland", "johannesburg", "wanderers", "centurion", "supersport", "durban", "kingsmead", "gqeberha", "port elizabeth", "st george's park", "st georges park", "bloemfontein", "mangaung", "east london", "buffalo park", "potchefstroom", "benoni", "kimberley", "pretoria")),
-    ("west indies", ("west indies", "dominica", "roseau", "windsor park", "barbados", "bridgetown", "kensington oval", "trinidad", "port of spain", "tarouba", "brian lara", "queen's park", "jamaica", "kingston", "sabina park", "guyana", "providence", "georgetown", "antigua", "north sound", "sir vivian", "st lucia", "gros islet", "daren sammy", "grenada", "st vincent", "kingstown", "arnos vale", "st kitts", "basseterre", "warner park")),
-    ("india", ("india", "mumbai", "wankhede", "pune", "delhi", "kolkata", "eden gardens", "chennai", "chepauk", "bengaluru", "bangalore", "chinnaswamy", "hyderabad", "uppal", "ahmedabad", "narendra modi", "mohali", "chandigarh", "dharamsala", "lucknow", "jaipur", "guwahati", "indore", "nagpur", "rajkot", "ranchi", "visakhapatnam", "thiruvananthapuram", "cuttack", "kanpur", "vadodara", "navi mumbai", "dy patil", "brabourne", "raipur", "mullanpur")),
-    ("australia", ("australia", "melbourne", "mcg", "sydney", "scg", "perth", "optus", "waca", "brisbane", "gabba", "adelaide", "hobart", "bellerive", "canberra", "manuka", "geelong", "gold coast", "carrara", "cairns", "darwin", "townsville", "launceston", "north sydney")),
-    ("england", ("england", "wales", "london", "lord's", "lords", "oval", "birmingham", "edgbaston", "manchester", "old trafford", "leeds", "headingley", "nottingham", "trent bridge", "southampton", "rose bowl", "utilita", "cardiff", "sophia gardens", "bristol", "chester-le-street", "durham", "taunton", "chelmsford", "hove", "derby", "leicester", "worcester", "northampton", "canterbury")),
-    ("new zealand", ("new zealand", "auckland", "eden park", "wellington", "basin reserve", "sky stadium", "christchurch", "hagley", "hamilton", "seddon", "mount maunganui", "bay oval", "napier", "mclean park", "dunedin", "university oval", "nelson", "saxton", "queenstown", "tauranga")),
-    ("bangladesh", ("bangladesh", "dhaka", "mirpur", "shere bangla", "chattogram", "chittagong", "zahur ahmed", "sylhet", "khulna", "fatullah", "bogura", "cox's bazar")),
-    ("sri lanka", ("sri lanka", "colombo", "premadasa", "ssc", "p sara", "kandy", "pallekele", "galle", "hambantota", "dambulla", "rangiri")),
-    ("zimbabwe", ("zimbabwe", "harare", "bulawayo", "queens sports")),
-    ("ireland", ("ireland", "dublin", "malahide", "clontarf", "belfast", "stormont")),
-    ("scotland", ("scotland", "edinburgh", "grange", "aberdeen", "dundee", "glasgow")),
-    ("netherlands", ("netherlands", "amstelveen", "rotterdam", "the hague", "voorburg", "utrecht", "deventer")),
-    ("uae", ("uae", "united arab emirates", "dubai", "abu dhabi", "sheikh zayed", "sharjah", "ajman")),
-    ("usa", ("usa", "united states", "dallas", "grand prairie", "new york", "nassau", "lauderhill", "florida", "morrisville", "houston", "los angeles")),
-    ("canada", ("canada", "toronto", "king city", "maple leaf", "vancouver", "montreal")),
-]
-
-_COUNTRY_SHORT_CODES = {
-    "india": {"ind", "ina", "ind-a", "indw", "ind-w"},
-    "south africa": {"rsa", "rsaw", "rsa-w", "sa", "sa-a", "saw", "sa-w"},
-    "australia": {"aus", "ausw", "aus-w", "aus-a"},
-    "england": {"eng", "engw", "eng-w", "eaw", "engl"},
-    "new zealand": {"nz", "nzw", "nz-w", "nz-a"},
-    "pakistan": {"pak", "pakw", "pak-w", "pak-a"},
-    "bangladesh": {"ban", "banw", "ban-w", "ban-a"},
-    "sri lanka": {"sl", "slw", "sl-w", "sl-a"},
-    "west indies": {"wi", "wiw", "wi-w", "wi-a"},
-    "nepal": {"nep", "nepw", "nep-w", "nep-a"},
-    "zimbabwe": {"zim", "zimw", "zim-w", "zim-a"},
-    "ireland": {"ire", "irew", "ire-w", "ire-a"},
-    "scotland": {"sco", "scow", "sco-w"},
-    "netherlands": {"ned", "nedw", "ned-w"},
-    "uae": {"uae", "uaew", "uae-w"},
-    "oman": {"oma", "omn"},
-    "usa": {"usa", "usaw", "usa-w"},
-    "canada": {"can", "canw"},
-    "namibia": {"nam", "namw"},
-}
-
-
-def _team_matches_country(short_code: str, full_name: str, country: str) -> bool:
-    f_low = (full_name or "").strip().lower()
-    s_low = (short_code or "").strip().lower()
-    if country in f_low:
-        return True
-    if country == "uae" and "united arab emirates" in f_low:
-        return True
-    if country == "usa" and "united states" in f_low:
-        return True
-    return s_low in _COUNTRY_SHORT_CODES.get(country, set())
-
+# ==================== TOSS LAB HELPERS (PURE 2-METHOD: DEW + SWING) ====================
 
 def _is_same_team(a: str, b: str, m: dict) -> bool:
     a_l, b_l = (a or "").strip().lower(), (b or "").strip().lower()
@@ -432,33 +375,8 @@ def _is_same_team(a: str, b: str, m: dict) -> bool:
     return (a_l in t1_set and b_l in t1_set) or (a_l in t2_set and b_l in t2_set)
 
 
-def _detect_home_team(m: dict, edge_team: str, needs_team: str) -> str | None:
-    venue = (m.get("venue") or "").lower()
-    if not venue:
-        return None
-    host_country = None
-    for country, keywords in _COUNTRY_VENUES:
-        if any(k in venue for k in keywords):
-            host_country = country
-            break
-    if not host_country:
-        return None
-
-    t1_is_home = _team_matches_country(m.get("t1", ""), m.get("t1_full", ""), host_country)
-    t2_is_home = _team_matches_country(m.get("t2", ""), m.get("t2_full", ""), host_country)
-    if t1_is_home == t2_is_home:
-        return None
-
-    raw_home = m.get("t1") if t1_is_home else m.get("t2")
-    if _is_same_team(raw_home, edge_team, m):
-        return edge_team
-    if _is_same_team(raw_home, needs_team, m):
-        return needs_team
-    return raw_home
-
-
 def _lab_pick_str(team: str, side: str) -> str:
-    tag_map = {"EDGE": "Edge", "NEED": "Need", "HOME": "Home"}
+    tag_map = {"EDGE": "Edge", "NEED": "Need"}
     tag = tag_map.get(side, "Pick")
     t = (team or "TBA").strip().replace("-", "")[:4]
     return f"{t} ({tag})"
@@ -468,7 +386,8 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
     """
     Toss Lab (ASCII Box Format, 34-char width for clean mobile rendering):
     - [LEAGUE]: M1 Dew (Lead, 8.0°C cutoff) + M2 Swing (Support, 2.0% cutoff)
-    - [INTL]:   M1 Swing (Lead, 4.0% cutoff) + M2 Home Team (Support, Neutral fallback)
+    - [INTL]:   M1 Swing (Lead, 4.0% cutoff) + M2 Dew (Support, 8.0°C cutoff)
+    - On SPLIT: Shifts to M1 (highest historical accuracy) + stacked vertical reasons.
     """
     fmt = m.get("format", "T20")
     series_blob = f"{m.get('series') or ''} {m.get('desc') or ''}".lower()
@@ -482,7 +401,8 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
     edge_team = (ai.get("toss_edge_team") or m.get("t1") or "T1").strip()
     needs_team = (ai.get("needs_toss_team") or m.get("t2") or "T2").strip()
 
-    # Shared Swing Calculation
+    # Dew Spread & Toss Swing
+    spread = float(weather.get("dew_spread", 3.5) or 3.5)
     dew_tag = weather.get("dew_tag", "Moderate Dew")
     chase_pct = int(m.get("chase_pct", 54))
     if fmt == "TEST":
@@ -493,51 +413,50 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
 
     if is_league:
         lab_header = "🧪 TOSS LAB • [LEAGUE]"
-        spread = float(weather.get("dew_spread", 3.5) or 3.5)
         m1_label = "M1 Dew"
         m1_data = f"{spread:.1f}°C"
         if spread < 8.0:
             m1_side, m1_team = "NEED", needs_team
+            r1_txt = f"• <b>M1 Dew:</b> ৮°C-এর কম ➔ <b>{esc(m1_team)} (Need)</b>"
         else:
             m1_side, m1_team = "EDGE", edge_team
+            r1_txt = f"• <b>M1 Dew:</b> ৮°C বা বেশি ➔ <b>{esc(m1_team)} (Edge)</b>"
 
         m2_label = "M2 Swg"
         m2_data = f"+{dyn_swing:.1f}%"
         if dyn_swing < 2.0:
             m2_side, m2_team = "NEED", needs_team
+            r2_txt = f"• <b>M2 Swg:</b> ২%-এর কম ➔ <b>{esc(m2_team)} (Need)</b>"
         else:
             m2_side, m2_team = "EDGE", edge_team
-
-        m1_pick = _lab_pick_str(m1_team, m1_side)
-        m2_pick = _lab_pick_str(m2_team, m2_side)
-
-        if _is_same_team(m1_team, m2_team, m):
-            sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
-        else:
-            sync_line = f"SYNC ➔ 🟡 SPLIT • Lead: {m1_team}"
+            r2_txt = f"• <b>M2 Swg:</b> ২% বা বেশি ➔ <b>{esc(m2_team)} (Edge)</b>"
     else:
         lab_header = "🧪 TOSS LAB • [INTL • TEST]" if fmt == "TEST" else "🧪 TOSS LAB • [INTL]"
         m1_label = "M1 Swg"
         m1_data = f"+{dyn_swing:.1f}%"
         if dyn_swing < 4.0:
             m1_side, m1_team = "NEED", needs_team
+            r1_txt = f"• <b>M1 Swg:</b> ৪%-এর কম ➔ <b>{esc(m1_team)} (Need)</b>"
         else:
             m1_side, m1_team = "EDGE", edge_team
-        m1_pick = _lab_pick_str(m1_team, m1_side)
+            r1_txt = f"• <b>M1 Swg:</b> ৪% বা বেশি ➔ <b>{esc(m1_team)} (Edge)</b>"
 
-        m2_label = "M2 Hom"
-        home_team = _detect_home_team(m, edge_team, needs_team)
-        if home_team:
-            m2_data = "Home"
-            m2_pick = _lab_pick_str(home_team, "HOME")
-            if _is_same_team(m1_team, home_team, m):
-                sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
-            else:
-                sync_line = f"SYNC ➔ 🟡 SPLIT • Lead: {m1_team}"
+        m2_label = "M2 Dew"
+        m2_data = f"{spread:.1f}°C"
+        if spread < 8.0:
+            m2_side, m2_team = "NEED", needs_team
+            r2_txt = f"• <b>M2 Dew:</b> ৮°C-এর কম ➔ <b>{esc(m2_team)} (Need)</b>"
         else:
-            m2_data = "Neutral"
-            m2_pick = "N/A"
-            sync_line = f"SYNC ➔ 🔵 M1 LEAD: {m1_team}"
+            m2_side, m2_team = "EDGE", edge_team
+            r2_txt = f"• <b>M2 Dew:</b> ৮°C বা বেশি ➔ <b>{esc(m2_team)} (Edge)</b>"
+
+    m1_pick = _lab_pick_str(m1_team, m1_side)
+    m2_pick = _lab_pick_str(m2_team, m2_side)
+
+    if _is_same_team(m1_team, m2_team, m):
+        sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
+    else:
+        sync_line = f"SYNC ➔ 🟡 SPLIT • Shift: {m1_team} (M1)"
 
     border = "+--------+---------+-------------+"
 
@@ -555,13 +474,14 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
         sync_line
     ]
     pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
+    reasons_block = f"{r1_txt}\n{r2_txt}"
     rules_box = (
-        "<blockquote expandable>📖 <b>ᴛᴏss ʟᴀʙ ʀᴜʟᴇs (LEAGUE vs INTL)</b>\n"
-        "• <b>League:</b> M1 Dew (8°C কম Need, 8°C+ Edge) | M2 Swing (2% কম Need, 2%+ Edge)\n"
-        "• <b>Intl:</b> M1 Swing (4% কম Need, 4%+ Edge) | M2 Home Team\n"
-        "• <b>Lead:</b> দুটো এক হলে Double Sync; আলাদা হলে সবসময় M1 লিড করবে।</blockquote>"
+        "<blockquote expandable>📖 <b>TOSS LAB RULES (মনে রাখার সূত্র)</b>\n"
+        "• <b>League:</b> M1 Dew (৮°C-এর কম Need, ৮°C বা বেশি Edge) | M2 Swing (২%-এর কম Need, ২% বা বেশি Edge)\n"
+        "• <b>Intl:</b> M1 Swing (৪%-এর কম Need, ৪% বা বেশি Edge) | M2 Dew (৮°C-এর কম Need, ৮°C বা বেশি Edge)\n"
+        "• <b>সিদ্ধান্ত:</b> দুটো এক হলে Double Sync; আলাদা হলে Split হয়ে সবচেয়ে সফল মেথড (M1)-এর দিকে শিফট করবে।</blockquote>"
     )
-    return f"{pre_box}\n{rules_box}"
+    return f"{pre_box}\n{reasons_block}\n{rules_box}"
 
 
 # ==================== ৮টি প্রো-লেভেল টেলিগ্রাম HTML অ্যালার্ট কার্ড ====================
