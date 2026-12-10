@@ -226,7 +226,7 @@
     },
     {
       "match_id": "8059fd5f-0ff9-4800-8ebc-096ba1b198f1",
-      "cb_id": "",
+      "cb_id": "148006",
       "cricapi_id": "8059fd5f-0ff9-4800-8ebc-096ba1b198f1",
       "series": "Bangladesh tour of South Africa, 2026",
       "desc": "Bangladesh tour of South Africa, 2026",
@@ -272,7 +272,7 @@
       "sniper_odds": null,
       "sniper_prob": null,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796916924,
+      "last_poll_ts": 1796917232,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_t1_odds": 4.05,
