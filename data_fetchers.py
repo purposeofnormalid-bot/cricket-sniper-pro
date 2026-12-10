@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytz
 import requests
 from config import (
-    RAPIDAPI_KEY, CRICAPI_KEYS, ODDS_API_KEY,
+    RAPIDAPI_KEYS, CRICAPI_KEYS, ODDS_API_KEYS,
     CRICBUZZ_HOST, LOCAL_TZ,
     MENS_TOSS_BEFORE_START, WOMENS_TOSS_BEFORE_START,
     PRE_TOSS_LEAD_MINS, INCLUDE_ASSOCIATE_INTL,
@@ -15,12 +15,17 @@ from config import (
 
 BDT = pytz.timezone(LOCAL_TZ)
 
-_RAPID_BLOCKED = False
+_ACTIVE_RAPID_IDX = 0
+_EXHAUSTED_RAPID_KEYS = set()
 _ACTIVE_CRICAPI_IDX = 0
 _EXHAUSTED_CRICAPI_KEYS = set()
+_ACTIVE_ODDS_IDX = 0
+_EXHAUSTED_ODDS_KEYS = set()
+
 _ODDS_RUN_CACHE = {"loaded": False, "events": []}
 _CRICAPI_LIVE_CACHE = {"loaded": False, "matches": [], "hits": None}
 _CRICSCORE_CACHE = {"loaded": False, "items": []}
+_GEO_CACHE = {}
 
 CORE_INTL_TEAMS = {
     "india", "australia", "england", "south africa", "new zealand",
@@ -33,6 +38,40 @@ ASSOCIATE_INTL_TEAMS = {
     "uae", "united arab emirates", "oman", "usa", "united states", "canada",
     "hong kong", "png", "papua new guinea", "kenya", "malaysia", "qatar",
     "kuwait", "bahrain", "jersey", "bermuda", "tanzania", "nigeria", "thailand"
+}
+
+# Built-in coordinates for cities/grounds often missing from venues.json
+_FALLBACK_CITY_COORDS = {
+    "nelson": (-41.3204, 173.2266),
+    "saxton": (-41.3204, 173.2266),
+    "bloemfontein": (-29.1173, 26.2089),
+    "mangaung": (-29.1173, 26.2089),
+    "potchefstroom": (-26.6967, 27.1008),
+    "jb marks": (-26.6967, 27.1008),
+    "kimberley": (-28.7383, 24.7567),
+    "east london": (-33.0056, 27.9089),
+    "buffalo park": (-33.0056, 27.9089),
+    "benoni": (-26.1885, 28.3208),
+    "paarl": (-33.7342, 18.9722),
+    "gqeberha": (-33.9665, 25.6104),
+    "port elizabeth": (-33.9665, 25.6104),
+    "cape town": (-33.9707, 18.4685),
+    "johannesburg": (-26.1318, 28.0575),
+    "centurion": (-25.8603, 28.1956),
+    "durban": (-29.8500, 31.0281),
+    "pretoria": (-25.7479, 28.2293),
+    "auckland": (-36.8749, 174.7448),
+    "wellington": (-41.3002, 174.7803),
+    "christchurch": (-43.5295, 172.6203),
+    "hamilton": (-37.7867, 175.2747),
+    "mount maunganui": (-37.6536, 176.1856),
+    "tauranga": (-37.6878, 176.1651),
+    "dunedin": (-45.8693, 170.5177),
+    "napier": (-39.5019, 176.9125),
+    "queenstown": (-45.0241, 168.7420),
+    "kirtipur": (27.6789, 85.2869),
+    "dominica": (15.3017, -61.3845),
+    "roseau": (15.3017, -61.3845),
 }
 
 
@@ -55,14 +94,79 @@ def load_venues():
 VENUES_DB = load_venues()
 
 
+def _geocode_venue_coords(clean_v: str) -> tuple[float, float] | None:
+    v_low = clean_v.lower()
+    if v_low in _GEO_CACHE:
+        return _GEO_CACHE[v_low]
+
+    for kw, coords in _FALLBACK_CITY_COORDS.items():
+        if kw in v_low:
+            _GEO_CACHE[v_low] = coords
+            return coords
+
+    # Free Open-Meteo Geocoding fallback for any new city/venue worldwide
+    parts = [p.strip() for p in clean_v.split(",") if p.strip()]
+    queries = []
+    if len(parts) >= 2:
+        queries.append(parts[1])
+        queries.append(parts[-1])
+    if parts:
+        queries.append(parts[0])
+
+    for q in queries:
+        if len(q) < 3:
+            continue
+        try:
+            res = requests.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={"name": q, "count": 1, "language": "en", "format": "json"},
+                timeout=6
+            )
+            if res.status_code == 200:
+                results = res.json().get("results") or []
+                if results:
+                    coords = (round(float(results[0]["latitude"]), 4), round(float(results[0]["longitude"]), 4))
+                    _GEO_CACHE[v_low] = coords
+                    return coords
+        except Exception:
+            pass
+
+    _GEO_CACHE[v_low] = None
+    return None
+
+
 def match_venue(venue_text: str) -> dict:
     clean_v = (venue_text or "").strip()
     v_low = clean_v.lower()
-    for key, data in VENUES_DB.items():
-        if key != "_default" and key in v_low:
-            return data
+
+    # Sort longest key first so specific grounds match before short words
+    sorted_keys = sorted(
+        (k for k in VENUES_DB.keys() if k != "_default"),
+        key=len,
+        reverse=True
+    )
+    generic_words = {"oval", "park", "ground", "stadium", "arena", "field"}
+
+    for key in sorted_keys:
+        k_low = key.lower().strip()
+        if not k_low:
+            continue
+        # Prevent generic "oval" from hijacking Saxton Oval, Mangaung Oval, JB Marks Oval, etc.
+        if k_low == "oval":
+            if any(x in v_low for x in ("kennington", "kia oval", "london")) or v_low in ("oval", "the oval"):
+                return VENUES_DB[key]
+            continue
+        if k_low in generic_words:
+            continue
+        if k_low in v_low:
+            return VENUES_DB[key]
+
     default_v = dict(VENUES_DB.get("_default", {}))
     default_v["name"] = clean_v if clean_v else "Venue TBA"
+    if clean_v:
+        coords = _geocode_venue_coords(clean_v)
+        if coords:
+            default_v["lat"], default_v["lon"] = coords
     return default_v
 
 
@@ -132,26 +236,48 @@ def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: 
     return False
 
 
+def _has_active_rapid_key() -> bool:
+    return any(k not in _EXHAUSTED_RAPID_KEYS for k in RAPIDAPI_KEYS)
+
+
 def _rapid_get(host: str, path: str, params: dict = None) -> dict:
-    global _RAPID_BLOCKED
-    if not RAPIDAPI_KEY or _RAPID_BLOCKED:
+    """Multi-key auto-rotation for RapidAPI (Cricbuzz)."""
+    global _ACTIVE_RAPID_IDX
+    if not RAPIDAPI_KEYS or not _has_active_rapid_key():
         return {}
-    url = f"https://{host}{path}"
-    headers = {
-        "x-rapidapi-key": RAPIDAPI_KEY,
-        "x-rapidapi-host": host
-    }
-    try:
-        time.sleep(0.35)
-        res = requests.get(url, headers=headers, params=params, timeout=15)
-        if res.status_code == 200:
-            return res.json()
-        print(f"[RapidAPI Status] {host}{path} -> {res.status_code}")
-        if res.status_code in (403, 429) and host == CRICBUZZ_HOST:
-            _RAPID_BLOCKED = True
-            print("[Hybrid Switch] Cricbuzz quota reached — switching cleanly to CricAPI.")
-    except Exception as e:
-        print(f"[RapidAPI Warn] {host}{path}: {e}")
+
+    total_keys = len(RAPIDAPI_KEYS)
+    for _ in range(total_keys):
+        idx = _ACTIVE_RAPID_IDX % total_keys
+        key = RAPIDAPI_KEYS[idx]
+        if key in _EXHAUSTED_RAPID_KEYS:
+            _ACTIVE_RAPID_IDX = (idx + 1) % total_keys
+            continue
+
+        key_tag = f"Key#{idx + 1}"
+        url = f"https://{host}{path}"
+        headers = {
+            "x-rapidapi-key": key,
+            "x-rapidapi-host": host
+        }
+        try:
+            time.sleep(0.35)
+            res = requests.get(url, headers=headers, params=params, timeout=15)
+            if res.status_code == 200:
+                return res.json()
+            print(f"[RapidAPI {key_tag} Status] {host}{path} -> {res.status_code}")
+            if res.status_code in (401, 403, 429):
+                _EXHAUSTED_RAPID_KEYS.add(key)
+                _ACTIVE_RAPID_IDX = (idx + 1) % total_keys
+                if _has_active_rapid_key():
+                    print(f"[RapidAPI Failover] {key_tag} exhausted — retrying {path} with Key#{_ACTIVE_RAPID_IDX + 1}.")
+                    continue
+                print("[Hybrid Switch] All RapidAPI Cricbuzz keys exhausted — switching cleanly to CricAPI.")
+                return {}
+            return {}
+        except Exception as e:
+            print(f"[RapidAPI {key_tag} Warn] {host}{path}: {e}")
+            return {}
     return {}
 
 
@@ -246,28 +372,73 @@ def _get_cricapi_cricscore(force_refresh: bool = False) -> list:
     return _CRICSCORE_CACHE["items"]
 
 
+def _has_active_odds_key() -> bool:
+    return any(k not in _EXHAUSTED_ODDS_KEYS for k in ODDS_API_KEYS)
+
+
+def _odds_get(path: str, extra_params: dict = None):
+    """Multi-key auto-rotation for The Odds API."""
+    global _ACTIVE_ODDS_IDX
+    if not ODDS_API_KEYS or not _has_active_odds_key():
+        return None
+
+    total_keys = len(ODDS_API_KEYS)
+    for _ in range(total_keys):
+        idx = _ACTIVE_ODDS_IDX % total_keys
+        key = ODDS_API_KEYS[idx]
+        if key in _EXHAUSTED_ODDS_KEYS:
+            _ACTIVE_ODDS_IDX = (idx + 1) % total_keys
+            continue
+
+        key_tag = f"Key#{idx + 1}"
+        url = f"https://api.the-odds-api.com/v4/{path}"
+        q = {"apiKey": key}
+        if extra_params:
+            q.update(extra_params)
+
+        try:
+            res = requests.get(url, params=q, timeout=12)
+            if res.status_code == 200:
+                rem = res.headers.get("x-requests-remaining")
+                if rem is not None and rem.isdigit() and int(rem) <= 5 and total_keys > 1:
+                    _EXHAUSTED_ODDS_KEYS.add(key)
+                    _ACTIVE_ODDS_IDX = (idx + 1) % total_keys
+                    print(f"[Odds API Rotate] {key_tag} low ({rem} left) — next call will use Key#{_ACTIVE_ODDS_IDX + 1}.")
+                return res.json()
+            print(f"[Odds API {key_tag} Status] {path} -> {res.status_code}")
+            if res.status_code in (401, 403, 429):
+                _EXHAUSTED_ODDS_KEYS.add(key)
+                _ACTIVE_ODDS_IDX = (idx + 1) % total_keys
+                if _has_active_odds_key():
+                    print(f"[Odds API Failover] {key_tag} exhausted — retrying with Key#{_ACTIVE_ODDS_IDX + 1}.")
+                    continue
+                print("[Odds API Stop] All configured keys exhausted.")
+                return None
+            return None
+        except Exception as e:
+            print(f"[Odds API {key_tag} Warn] {path}: {e}")
+            return None
+    return None
+
+
 def _get_active_cricket_sport_keys() -> list:
-    if not ODDS_API_KEY:
+    if not _has_active_odds_key():
         return []
-    try:
-        url = f"https://api.the-odds-api.com/v4/sports/?apiKey={ODDS_API_KEY}"
-        res = requests.get(url, timeout=12)
-        if res.status_code == 200 and isinstance(res.json(), list):
-            keys = [
-                s["key"] for s in res.json()
-                if s.get("active") and (
-                    "cricket" in (s.get("key") or "").lower()
-                    or "cricket" in (s.get("group") or "").lower()
-                )
-            ]
-            return keys[:6]
-    except Exception as e:
-        print(f"[Odds Sports Warn] {e}")
+    data = _odds_get("sports/")
+    if isinstance(data, list):
+        keys = [
+            s["key"] for s in data
+            if s.get("active") and (
+                "cricket" in (s.get("key") or "").lower()
+                or "cricket" in (s.get("group") or "").lower()
+            )
+        ]
+        return keys[:6]
     return []
 
 
 def fetch_all_opening_odds(force_refresh: bool = False) -> list:
-    if not ODDS_API_KEY:
+    if not _has_active_odds_key():
         return []
     if _ODDS_RUN_CACHE["loaded"] and not force_refresh:
         return _ODDS_RUN_CACHE["events"]
@@ -275,20 +446,18 @@ def fetch_all_opening_odds(force_refresh: bool = False) -> list:
     all_events = []
     sport_keys = _get_active_cricket_sport_keys()
     for skey in sport_keys:
-        try:
-            url = (
-                f"https://api.the-odds-api.com/v4/sports/{skey}/odds/"
-                f"?apiKey={ODDS_API_KEY}&regions=uk,au&markets=h2h&oddsFormat=decimal"
-            )
-            res = requests.get(url, timeout=12)
-            if res.status_code == 200 and isinstance(res.json(), list):
-                all_events.extend(res.json())
-        except Exception as e:
-            print(f"[Odds Fetch Warn] {skey}: {e}")
+        if not _has_active_odds_key():
+            break
+        data = _odds_get(
+            f"sports/{skey}/odds/",
+            {"regions": "uk,au", "markets": "h2h", "oddsFormat": "decimal"}
+        )
+        if isinstance(data, list):
+            all_events.extend(data)
 
     _ODDS_RUN_CACHE["loaded"] = True
     _ODDS_RUN_CACHE["events"] = all_events
-    print(f"[Odds API] Loaded {len(all_events)} events across {len(sport_keys)} active cricket keys.")
+    print(f"[Odds API] Loaded {len(all_events)} events across {len(sport_keys)} active cricket keys (Keys={len(ODDS_API_KEYS)}).")
     return all_events
 
 
@@ -685,7 +854,10 @@ def fetch_todays_matches() -> tuple[list, dict]:
         seen_ids.add(mid)
         seen_match_keys.add(date_key)
 
-        venue_raw = f"{info.get('venueInfo', {}).get('ground', '')} {info.get('venueInfo', {}).get('city', '')}".strip()
+        v_info = info.get("venueInfo") or {}
+        ground_p = (v_info.get("ground") or "").strip()
+        city_p = (v_info.get("city") or "").strip()
+        venue_raw = ", ".join(p for p in [ground_p, city_p] if p)
         if not venue_raw and linked_ca.get("venue"):
             venue_raw = linked_ca.get("venue", "")
 
@@ -805,7 +977,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
         "cricapi": cricapi_ok,
         "backup": True
     }
-    print(f"[Hybrid Schedule] Found {len(todays_list)} matches (Cricbuzz={cricbuzz_ok}, CricAPI={cricapi_ok}, Keys={len(CRICAPI_KEYS)}).")
+    print(f"[Hybrid Schedule] Found {len(todays_list)} matches (Cricbuzz={cricbuzz_ok}, CricAPI={cricapi_ok}, Keys={len(CRICAPI_KEYS)}/{len(RAPIDAPI_KEYS)}/{len(ODDS_API_KEYS)}).")
     return todays_list, health
 
 
@@ -964,7 +1136,7 @@ def fetch_match_center(
                     state = "Complete"
 
     effective_cb_id = cb_id or (match_id if str(match_id).isdigit() else "")
-    need_cricbuzz = bool(effective_cb_id) and (not _RAPID_BLOCKED) and (need_xi or not innings_data)
+    need_cricbuzz = bool(effective_cb_id) and _has_active_rapid_key() and (need_xi or not innings_data)
 
     if need_cricbuzz:
         info = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{effective_cb_id}")
