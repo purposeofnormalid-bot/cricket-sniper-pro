@@ -27,13 +27,20 @@ jobs:
       - name: Run Sniper Engine
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          RAPIDAPI_KEY_2: ${{ secrets.RAPIDAPI_KEY_2 }}
+          RAPIDAPI_KEY_3: ${{ secrets.RAPIDAPI_KEY_3 }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          ODDS_API_KEY_2: ${{ secrets.ODDS_API_KEY_2 }}
+          ODDS_API_KEY_3: ${{ secrets.ODDS_API_KEY_3 }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CRICAPI_KEY: ${{ secrets.CRICAPI_KEY }}
           CRICAPI_KEY_2: ${{ secrets.CRICAPI_KEY_2 }}
           CRICAPI_KEY_3: ${{ secrets.CRICAPI_KEY_3 }}
+          CRICAPI_KEY_4: ${{ secrets.CRICAPI_KEY_4 }}
+          CRICAPI_KEY_5: ${{ secrets.CRICAPI_KEY_5 }}
+          CRICAPI_KEY_6: ${{ secrets.CRICAPI_KEY_6 }}
         run: python main.py
 
       - name: Save State Ledger
