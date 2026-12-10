@@ -25,6 +25,7 @@ _EXHAUSTED_ODDS_KEYS = set()
 _ODDS_RUN_CACHE = {"loaded": False, "events": []}
 _CRICAPI_LIVE_CACHE = {"loaded": False, "matches": [], "hits": None}
 _CRICSCORE_CACHE = {"loaded": False, "items": []}
+_CB_LOOKUP_CACHE = {"loaded": False, "items": []}
 _GEO_CACHE = {}
 
 CORE_INTL_TEAMS = {
@@ -40,7 +41,6 @@ ASSOCIATE_INTL_TEAMS = {
     "kuwait", "bahrain", "jersey", "bermuda", "tanzania", "nigeria", "thailand"
 }
 
-# Built-in coordinates for cities/grounds often missing from venues.json
 _FALLBACK_CITY_COORDS = {
     "nelson": (-41.3204, 173.2266),
     "saxton": (-41.3204, 173.2266),
@@ -104,7 +104,6 @@ def _geocode_venue_coords(clean_v: str) -> tuple[float, float] | None:
             _GEO_CACHE[v_low] = coords
             return coords
 
-    # Free Open-Meteo Geocoding fallback for any new city/venue worldwide
     parts = [p.strip() for p in clean_v.split(",") if p.strip()]
     queries = []
     if len(parts) >= 2:
@@ -139,7 +138,6 @@ def match_venue(venue_text: str) -> dict:
     clean_v = (venue_text or "").strip()
     v_low = clean_v.lower()
 
-    # Sort longest key first so specific grounds match before short words
     sorted_keys = sorted(
         (k for k in VENUES_DB.keys() if k != "_default"),
         key=len,
@@ -151,7 +149,6 @@ def match_venue(venue_text: str) -> dict:
         k_low = key.lower().strip()
         if not k_low:
             continue
-        # Prevent generic "oval" from hijacking Saxton Oval, Mangaung Oval, JB Marks Oval, etc.
         if k_low == "oval":
             if any(x in v_low for x in ("kennington", "kia oval", "london")) or v_low in ("oval", "the oval"):
                 return VENUES_DB[key]
@@ -174,7 +171,7 @@ def detect_match_format(raw_fmt: str, series: str = "", desc: str = "") -> str:
     blob = f"{raw_fmt} {series} {desc}".lower()
     if "hundred" in blob:
         return "HUNDRED"
-    if any(k in blob for k in ["test", "4-day", "four-day", "five-day"]):
+    if any(k in blob for k in ["test", "4-day", "four-day", "five-day", "multi day", "multi-day", "first class", "first-class"]):
         return "TEST"
     if any(k in blob for k in ["odi", "one day", "one-day", "list a", "50-over", "50 over"]):
         return "ODI"
@@ -462,7 +459,7 @@ def fetch_all_opening_odds(force_refresh: bool = False) -> list:
 
 
 def _team_tokens(name: str) -> set:
-    stop = {"women", "womens", "women's", "men", "mens", "cricket", "team", "club", "xi", "the", "a", "w", "inning", "innings"}
+    stop = {"women", "womens", "women's", "men", "mens", "cricket", "team", "club", "xi", "the", "a", "w", "inning", "innings", "lions"}
     words = re.findall(r"[a-z]+", (name or "").lower())
     return {w for w in words if len(w) >= 3 and w not in stop}
 
@@ -500,7 +497,6 @@ def _parse_cricapi_ts(cm: dict) -> int:
 
 
 def _is_placeholder_utc_midnight(ts: int) -> bool:
-    """Detects CricAPI 00:00:00 UTC placeholder timestamps (06:00 AM BDT)."""
     return bool(ts and (ts % 86400) == 0)
 
 
@@ -531,7 +527,6 @@ def _resolve_exact_start_ts(
     cricscore_by_id: dict,
     opening_events: list
 ) -> int:
-    """Manual override -> Odds API -> cricScore -> match_info order for exact kick-off time."""
     blob = f"{t1_full} {t2_full}".lower()
     raw_date = datetime.fromtimestamp(raw_ts, tz=timezone.utc).astimezone(BDT).strftime("%Y-%m-%d")
     for kw, dt_str in (MANUAL_TIME_OVERRIDES or {}).items():
@@ -706,6 +701,7 @@ def _build_match_record(
         "state": state_txt or "Preview",
         "pre_toss_sent": False,
         "post_toss_sent": False,
+        "real_toss_confirmed": False,
         "session_sent": False,
         "mid_session_sent": False,
         "innings_sent": False,
@@ -730,6 +726,69 @@ def _find_matching_cricapi_by_time(candidates: list, target_ts: int, fmt: str) -
         c_ts = _parse_cricapi_ts(cand)
         if _is_same_match_window(c_ts, target_ts, fmt):
             return cand
+    return {}
+
+
+def _get_cricbuzz_lookup_items() -> list:
+    """Loads Cricbuzz live + recent + upcoming matchHeaders once per run for dynamic linking."""
+    if _CB_LOOKUP_CACHE["loaded"]:
+        return _CB_LOOKUP_CACHE["items"]
+    if not _has_active_rapid_key():
+        _CB_LOOKUP_CACHE["loaded"] = True
+        return []
+
+    found = []
+    seen = set()
+    for ep in ["/matches/v1/live", "/matches/v1/recent", "/matches/v1/upcoming"]:
+        data = _rapid_get(CRICBUZZ_HOST, ep)
+        for tm in data.get("typeMatches", []):
+            for sm in tm.get("seriesMatches", []):
+                wrapper = sm.get("seriesAdWrapper") or sm
+                s_name = wrapper.get("seriesName", "")
+                for m in wrapper.get("matches", []):
+                    info = m.get("matchInfo") or {}
+                    mid = str(info.get("matchId") or "")
+                    if mid and mid not in seen:
+                        seen.add(mid)
+                        if not info.get("seriesName"):
+                            info["seriesName"] = s_name
+                        found.append(info)
+
+    _CB_LOOKUP_CACHE["loaded"] = True
+    _CB_LOOKUP_CACHE["items"] = found
+    if found:
+        print(f"[Cricbuzz Auto-Link] Cached {len(found)} live/recent/upcoming matches.")
+    return found
+
+
+def _find_cricbuzz_match_info(t1: str, t2: str, t1_full: str, t2_full: str, expected_start_ts: int = 0) -> dict:
+    w_target = is_womens_fixture("", "", t1_full, t2_full)
+    for info in _get_cricbuzz_lookup_items():
+        cb_t1_f = info.get("team1", {}).get("teamName", "")
+        cb_t2_f = info.get("team2", {}).get("teamName", "")
+        cb_t1_s = info.get("team1", {}).get("teamSName", "")
+        cb_t2_s = info.get("team2", {}).get("teamSName", "")
+        cb_blob = f"{info.get('seriesName', '')} {info.get('matchDesc', '')} {cb_t1_f} {cb_t2_f}"
+
+        if is_womens_fixture(cb_blob, "", cb_t1_f, cb_t2_f) != w_target:
+            continue
+
+        m1 = (_team_matches(t1_full, cb_t1_f) or _team_matches(t1, cb_t1_s)) and (
+            _team_matches(t2_full, cb_t2_f) or _team_matches(t2, cb_t2_s)
+        )
+        m2 = (_team_matches(t1_full, cb_t2_f) or _team_matches(t1, cb_t2_s)) and (
+            _team_matches(t2_full, cb_t1_f) or _team_matches(t2, cb_t1_s)
+        )
+        if not (m1 or m2):
+            continue
+
+        start_ms = info.get("startDate")
+        if expected_start_ts and start_ms:
+            cb_ts = int(int(start_ms) / 1000)
+            if abs(cb_ts - expected_start_ts) > 172800:
+                continue
+
+        return info
     return {}
 
 
@@ -1050,6 +1109,7 @@ def fetch_match_center(
     xi_team1 = []
     xi_team2 = []
     match_ended = False
+    resolved_format = expected_format
 
     if not need_xi and expected_start_ts and now_ts < (expected_start_ts + 240):
         return {
@@ -1061,7 +1121,9 @@ def fetch_match_center(
             "innings": [],
             "xi_t1": [],
             "xi_t2": [],
-            "squad_ready": False
+            "squad_ready": False,
+            "resolved_cb_id": cb_id,
+            "resolved_format": resolved_format
         }
 
     ca_match = None
@@ -1135,21 +1197,51 @@ def fetch_match_center(
                     match_ended = True
                     state = "Complete"
 
+    # Dynamically link Cricbuzz ID if missing (e.g. Women's or A-Team tours not covered live by CricAPI)
     effective_cb_id = cb_id or (match_id if str(match_id).isdigit() else "")
-    need_cricbuzz = bool(effective_cb_id) and _has_active_rapid_key() and (need_xi or not innings_data)
+    if not effective_cb_id and _has_active_rapid_key() and (need_xi or not innings_data or not match_ended):
+        cb_info = _find_cricbuzz_match_info(t1, t2, t1_full, t2_full, expected_start_ts)
+        if cb_info:
+            effective_cb_id = str(cb_info.get("matchId") or "")
+            cb_fmt = detect_match_format(
+                cb_info.get("matchFormat", ""),
+                cb_info.get("seriesName", ""),
+                cb_info.get("matchDesc", "")
+            )
+            if cb_fmt == "TEST":
+                resolved_format = "TEST"
+            if cb_info.get("status"):
+                status = cb_info["status"]
+            if cb_info.get("state"):
+                state = cb_info["state"]
+                if "complete" in state.lower():
+                    match_ended = True
+            print(f"[Cricbuzz Auto-Link] Linked {t1} vs {t2} -> cb_id={effective_cb_id} ({resolved_format})")
+
+    need_cricbuzz = bool(effective_cb_id) and _has_active_rapid_key() and (need_xi or not innings_data or not toss_winner)
 
     if need_cricbuzz:
         info = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{effective_cb_id}")
         mheader = info.get("matchHeader") or {}
         toss_res = mheader.get("tossResults") or info.get("tossResults") or {}
 
+        cb_fmt2 = detect_match_format(
+            mheader.get("matchFormat", ""),
+            mheader.get("seriesName", ""),
+            mheader.get("matchDescription", "")
+        )
+        if cb_fmt2 == "TEST":
+            resolved_format = "TEST"
+
         if not toss_winner:
             toss_winner = toss_res.get("tossWinnerName", "")
             toss_decision = (toss_res.get("decision") or "").lower()
-        if not status:
-            status = mheader.get("status") or info.get("status", "")
-        if not state:
-            state = mheader.get("state") or info.get("state", "")
+        if mheader.get("status") or info.get("status"):
+            status = mheader.get("status") or info.get("status")
+        if mheader.get("state") or info.get("state"):
+            state = mheader.get("state") or info.get("state")
+            if "complete" in state.lower():
+                match_ended = True
 
         t1_info = mheader.get("team1") or info.get("team1") or {}
         t2_info = mheader.get("team2") or info.get("team2") or {}
@@ -1158,11 +1250,15 @@ def fetch_match_center(
         if t2_info.get("playerDetails"):
             xi_team2 = [p.get("name") for p in t2_info["playerDetails"] if not p.get("substitute") and p.get("name")]
 
-        if not innings_data and not need_xi:
+        if not innings_data:
             scard = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{effective_cb_id}/scard")
             sh = scard.get("matchHeader") or {}
-            status = sh.get("status") or scard.get("status") or status
-            state = sh.get("state") or scard.get("state") or state
+            if sh.get("status") or scard.get("status"):
+                status = sh.get("status") or scard.get("status")
+            if sh.get("state") or scard.get("state"):
+                state = sh.get("state") or scard.get("state")
+                if "complete" in state.lower():
+                    match_ended = True
             for inn in scard.get("scoreCard", []):
                 bat_det = inn.get("batTeamDetails", {})
                 score_det = inn.get("scoreDetails", {})
@@ -1186,7 +1282,9 @@ def fetch_match_center(
         "innings": innings_data,
         "xi_t1": xi_team1,
         "xi_t2": xi_team2,
-        "squad_ready": bool(toss_winner or xi_team1 or innings_data)
+        "squad_ready": bool(toss_winner or xi_team1 or innings_data),
+        "resolved_cb_id": effective_cb_id,
+        "resolved_format": resolved_format
     }
 
 
