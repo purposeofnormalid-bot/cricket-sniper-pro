@@ -145,7 +145,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 10, 08:00 GMT",
       "state": "Preview",
-      "pre_toss_sent": true,
+      "pre_toss_sent": false,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
