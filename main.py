@@ -105,7 +105,7 @@ def _carry_over_limit_seconds(fmt: str) -> int:
 
 def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
     elapsed = now_ts - int(m.get("last_poll_ts", 0))
-    if not m.get("post_toss_sent"):
+    if not m.get("post_toss_sent") or not m.get("real_toss_confirmed"):
         if m.get("time_tba") and elapsed < 1800:
             return True
         return False
@@ -261,11 +261,12 @@ def run():
             print(f"[Cooldown Sleep] {m['t1']} vs {m['t2']} ({fmt}) — Overs {m.get('last_overs')}, skipping poll.")
             continue
 
+        need_real_toss = (not m.get("post_toss_sent")) or (not m.get("real_toss_confirmed"))
         center = fetch_match_center(
             match_id=m["match_id"],
             cb_id=m.get("cb_id", ""),
             cricapi_id=m.get("cricapi_id", ""),
-            need_xi=(not m.get("post_toss_sent")),
+            need_xi=need_real_toss,
             t1=m["t1"],
             t2=m["t2"],
             t1_full=m["t1_full"],
@@ -273,6 +274,17 @@ def run():
             expected_start_ts=start_ts,
             expected_format=fmt
         )
+
+        # Save dynamically linked Cricbuzz ID & upgraded format (e.g. Multi-Day -> TEST)
+        if center.get("resolved_cb_id") and not m.get("cb_id"):
+            m["cb_id"] = center["resolved_cb_id"]
+            state_changed = True
+        if center.get("resolved_format") == "TEST" and fmt != "TEST":
+            m["format"] = "TEST"
+            fmt = "TEST"
+            is_test = True
+            state_changed = True
+
         innings = center.get("innings", [])
         m["last_poll_ts"] = now_ts
         m["last_inn_count"] = len(innings)
@@ -290,30 +302,30 @@ def run():
         if is_finished and now_ts < start_ts and "abandon" not in status_low:
             is_finished = False
 
-        # Final Stage: POST_MATCH
+        # Final Stage: POST_MATCH (Checked BEFORE Toss so already-ended matches go straight to Audit)
         if is_finished or (now_ts >= start_ts + _max_window_seconds(fmt)):
             if not m.get("post_match_sent"):
                 print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_MATCH")
                 msg = format_post_match_audit(m, center, state["ledger"])
                 if send_telegram(msg):
                     m["post_match_sent"] = True
+                    m["post_toss_sent"] = True
+                    m["real_toss_confirmed"] = True
                     state_changed = True
             continue
 
-        # Stage 2: CONFIRMED TOSS (with 15-min post-start feed timeout fallback)
-        if not m.get("post_toss_sent"):
+        # Stage 2: CONFIRMED TOSS (Re-triggers once if earlier message was Toss Pending and real toss just arrived)
+        has_real_toss = bool(center.get("toss_winner")) or (len(innings) >= 1 and innings[0]["overs"] > 0)
+        should_send_toss = (not m.get("post_toss_sent")) or (has_real_toss and not m.get("real_toss_confirmed"))
+
+        if should_send_toss:
             is_rain_delay = any(k in status_low for k in ["rain", "wet outfield", "delayed by"])
-            feed_timeout = now_ts >= (start_ts + (2700 if is_rain_delay else 900))
-            toss_ready = (
-                bool(center.get("toss_winner"))
-                or (len(innings) >= 1 and innings[0]["overs"] > 0)
-                or feed_timeout
-            )
-            if not toss_ready:
+            feed_timeout = (not m.get("post_toss_sent")) and (now_ts >= (start_ts + (2700 if is_rain_delay else 900)))
+            if not has_real_toss and not feed_timeout:
                 print(f"[Rain/Delay Wait] {m['t1']} vs {m['t2']} ({fmt}) — Waiting for toss.")
                 continue
 
-            print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_TOSS")
+            print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_TOSS (real={has_real_toss})")
             weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=is_test)
             odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True, expected_start_ts=start_ts)
 
@@ -339,16 +351,28 @@ def run():
             gate = evaluate_three_gates(m, center, ai_data, odds_data, weather)
             msg = format_post_toss_verdict(m, center, gate, odds_data, ai_data, weather)
             if send_telegram(msg):
+                was_pending = m.get("post_toss_sent") and not m.get("real_toss_confirmed")
                 m["post_toss_sent"] = True
-                m["sniper_fired"] = gate["fired"]
-                m["sniper_pick"] = gate["pick"]
-                m["sniper_odds"] = gate["decimal_odds"]
-                m["sniper_prob"] = gate["fav_prob"]
-                m["sniper_units"] = gate["units"]
-                if gate["fired"]:
+                if has_real_toss:
+                    m["real_toss_confirmed"] = True
+                if not was_pending:
+                    m["sniper_fired"] = gate["fired"]
+                    m["sniper_pick"] = gate["pick"]
+                    m["sniper_odds"] = gate["decimal_odds"]
+                    m["sniper_prob"] = gate["fav_prob"]
+                    m["sniper_units"] = gate["units"]
+                    if gate["fired"]:
+                        state["ledger"]["fired"] += 1
+                    elif gate.get("tier") == "DROP":
+                        state["ledger"]["dropped"] += 1
+                elif gate["fired"] and not m.get("sniper_fired"):
+                    m["sniper_fired"] = True
+                    m["sniper_pick"] = gate["pick"]
+                    m["sniper_odds"] = gate["decimal_odds"]
+                    m["sniper_prob"] = gate["fav_prob"]
+                    m["sniper_units"] = gate["units"]
                     state["ledger"]["fired"] += 1
-                elif gate.get("tier") == "DROP":
-                    state["ledger"]["dropped"] += 1
+                    state["ledger"]["dropped"] = max(0, state["ledger"]["dropped"] - 1)
                 state_changed = True
 
         # Branch A: TEST MATCH ROUTER
