@@ -34,6 +34,7 @@ def load_state() -> dict:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, dict) and "matches" in data:
+                    data.setdefault("morning_synced_date", "")
                     ledger = data.setdefault("ledger", {})
                     for k, v in default_ledger.items():
                         ledger.setdefault(k, v)
@@ -42,6 +43,7 @@ def load_state() -> dict:
             pass
     return {
         "daily_synced_date": "",
+        "morning_synced_date": "",
         "matches": [],
         "history": {},
         "ledger": default_ledger
@@ -145,6 +147,18 @@ def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
     return False
 
 
+def _format_morning_added_alert(today_str: str, added: list) -> str:
+    lines = [f"🆕 MORNING SCHEDULE UPDATE • {today_str}", ""]
+    for idx, m in enumerate(added, 1):
+        lines.append(f"{idx}. {m['t1_full']} vs {m['t2_full']} ({m['format']} • {m['category']})")
+        lines.append(f"🏆 {m['series']}")
+        lines.append(f"🏟 {m['venue']}")
+        lines.append(f"⏰ Pre-Toss: {m['pre_toss_bdt']} | Toss: {m['toss_bdt']} | Match: {m['start_bdt']} BDT")
+        lines.append("")
+    lines.append("✅ UTC তারিখ আপডেটের পর নতুন ম্যাচ শিডিউলে যুক্ত হয়েছে।")
+    return "\n".join(lines)
+
+
 def run():
     now_bdt = datetime.now(BDT)
     today_str = now_bdt.strftime("%Y-%m-%d")
@@ -152,7 +166,7 @@ def run():
     state = load_state()
     state_changed = False
 
-    # ==================== 1. DAILY SYNC & DUPLICATE-FREE MERGE ====================
+    # ==================== 1. DAILY MIDNIGHT SYNC (DUPLICATE-FREE) ====================
     if state.get("daily_synced_date") != today_str:
         prev_date = state.get("daily_synced_date")
         prev_matches = state.get("matches", [])
@@ -175,7 +189,6 @@ def run():
                     continue
                 seen_carry_sigs.add(sig)
                 old_m["live_badge"] = "LIVE"
-                # রাত ১২টা পার হয়ে গেলে চলমান ম্যাচে আর কখনো Pre/Post Toss পাঠাবে না
                 if now_ts >= (old_m.get("start_ts", 0) + 1800):
                     old_m["pre_toss_sent"] = True
                     old_m["post_toss_sent"] = True
@@ -213,11 +226,38 @@ def run():
         display_matches.sort(key=lambda x: x["start_ts"])
 
         state["daily_synced_date"] = today_str
+        state["morning_synced_date"] = ""
         state["matches"] = merged_matches
         radar_msg = format_midnight_radar(today_str, display_matches, health)
         send_telegram(radar_msg)
         state_changed = True
         print(f"[Daily Sync] Displayed {len(display_matches)} today matches ({len(carry_over)} carry-over).")
+
+    # ==================== 1B. AUTO MORNING RE-SYNC (7:00 AM BDT / POST-UTC MIDNIGHT) ====================
+    elif now_bdt.hour >= 7 and state.get("morning_synced_date") != today_str:
+        fresh_matches, _ = fetch_todays_matches()
+        existing_matches = state.get("matches", [])
+        seen_ids = {m["match_id"] for m in existing_matches}
+        seen_sigs = {_match_sig(m) for m in existing_matches}
+
+        added = []
+        for fm in fresh_matches:
+            sig = _match_sig(fm)
+            if fm["match_id"] not in seen_ids and sig not in seen_sigs:
+                existing_matches.append(fm)
+                added.append(fm)
+                seen_ids.add(fm["match_id"])
+                seen_sigs.add(sig)
+
+        state["morning_synced_date"] = today_str
+        if added:
+            existing_matches.sort(key=lambda x: x["start_ts"])
+            state["matches"] = existing_matches
+            send_telegram(_format_morning_added_alert(today_str, added))
+            print(f"[Morning Re-Sync] Added {len(added)} new evening/night match(es).")
+        else:
+            print("[Morning Re-Sync] No new matches found.")
+        state_changed = True
 
     # ==================== 2. ZERO-CREDIT LOCAL GATE ====================
     matches = state.get("matches", [])
@@ -341,7 +381,6 @@ def run():
         should_send_toss = (not m.get("post_toss_sent")) or (has_real_toss and not m.get("real_toss_confirmed"))
 
         if should_send_toss:
-            # টেস্ট ম্যাচ ১+ ঘণ্টা পার হয়ে গেলে আর ফেক Toss Delayed কার্ড পাঠাবে না
             if is_test and now_ts >= (start_ts + 3600) and not has_real_toss:
                 m["post_toss_sent"] = True
                 m["real_toss_confirmed"] = True
