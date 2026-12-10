@@ -49,7 +49,7 @@
       "sniper_odds": 1.62,
       "sniper_prob": 59.1,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796907642,
+      "last_poll_ts": 1796910043,
       "last_inn_count": 4,
       "last_overs": 58.0,
       "pre_toss_t1_odds": 1.7,
@@ -162,9 +162,9 @@
       "sniper_odds": null,
       "sniper_prob": 53.8,
       "sniper_units": 0.0,
-      "last_poll_ts": 1796907642,
+      "last_poll_ts": 1796910043,
       "last_inn_count": 6,
-      "last_overs": 6.1,
+      "last_overs": 14.0,
       "pre_toss_fav": "ENGL",
       "pre_toss_prob": 53.8,
       "real_toss_confirmed": true
@@ -202,7 +202,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 10, 14:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "session_sent": false,
       "mid_session_sent": false,
@@ -219,7 +219,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "DC",
+      "pre_toss_prob": 56.9
     },
     {
       "match_id": "8059fd5f-0ff9-4800-8ebc-096ba1b198f1",
