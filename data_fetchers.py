@@ -14,8 +14,6 @@ from config import (
 )
 
 BDT = pytz.timezone(LOCAL_TZ)
-
-# CricAPI সম্পূর্ণ অফ রাখা হলো (GitHub Secrets-এ Key থাকলেও আর কল করবে না)
 ENABLE_CRICAPI = False
 
 _ESPN_HEADERS = {
@@ -45,11 +43,14 @@ CORE_INTL_TEAMS = {
     "ireland", "zimbabwe"
 }
 
-ASSOCIATE_INTL_TEAMS = {
-    "nepal", "italy", "namibia", "uganda", "netherlands", "scotland",
-    "uae", "united arab emirates", "oman", "usa", "united states", "canada",
-    "hong kong", "png", "papua new guinea", "kenya", "malaysia", "qatar",
-    "kuwait", "bahrain", "jersey", "bermuda", "tanzania", "nigeria", "thailand"
+EXTRA_MAJOR_LEAGUES = {
+    "international league t20", "ilt20", "sa20", "ipl", "wpl", "bbl",
+    "wbbl", "psl", "bpl", "cpl", "the hundred", "major league cricket", "mlc"
+}
+
+EXTRA_FRANCHISE_TEAMS = {
+    "sharjah warriorz", "sharjah warriors", "mi emirates", "dubai capitals",
+    "gulf giants", "abu dhabi knight riders", "desert vipers"
 }
 
 _FALLBACK_CITY_COORDS = {
@@ -83,6 +84,9 @@ _FALLBACK_CITY_COORDS = {
     "kirtipur": (27.6789, 85.2869),
     "dominica": (15.3017, -61.3845),
     "roseau": (15.3017, -61.3845),
+    "sharjah": (25.3312, 55.4209),
+    "dubai": (25.0468, 55.2189),
+    "abu dhabi": (24.3964, 54.5408),
 }
 
 
@@ -227,19 +231,16 @@ def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: 
     if any(bk in blob for bk in BLOCKED_KEYWORDS):
         return False
 
-    if any(lk in blob for lk in MAJOR_LEAGUE_KEYWORDS):
+    all_leagues = set(MAJOR_LEAGUE_KEYWORDS) | EXTRA_MAJOR_LEAGUES
+    all_franchises = set(MAJOR_FRANCHISE_TEAMS) | EXTRA_FRANCHISE_TEAMS
+
+    if any(lk in blob for lk in all_leagues):
         return True
-    if any(ft in teams_blob for ft in MAJOR_FRANCHISE_TEAMS):
+    if any(ft in teams_blob for ft in all_franchises):
         return True
 
     if _has_team_from_set(teams_blob, CORE_INTL_TEAMS):
         return True
-
-    if INCLUDE_ASSOCIATE_INTL:
-        if _has_team_from_set(teams_blob, ASSOCIATE_INTL_TEAMS):
-            return True
-        if (match_type or "").lower() == "international" or source_cat == "international":
-            return True
 
     return False
 
@@ -423,7 +424,7 @@ def _find_espn_event(espn_id: str, t1: str, t2: str, t1_full: str, t2_full: str,
     return {}
 
 
-# ==================== MULTI-KEY RAPIDAPI CRICBUZZ (FAST TOSS & LIVE OVERS) ====================
+# ==================== MULTI-KEY RAPIDAPI CRICBUZZ ====================
 
 def _has_active_rapid_key() -> bool:
     return any(k not in _EXHAUSTED_RAPID_KEYS for k in RAPIDAPI_KEYS)
@@ -827,6 +828,9 @@ def _build_match_record(
     else:
         live_badge = "UPCOMING"
 
+    # যদি ম্যাচ অলরেডি ৩০+ মিনিট আগে শুরু হয়ে থাকে (যেমন টেস্টের ২য়/৩য় দিন), তবে টস পুনরায় পাঠাবে না
+    already_underway = (live_badge == "LIVE" and now_ts >= (start_ts + 1800))
+
     open_o1, open_o2, open_draw, _ = _match_event_odds(opening_events, t1_full, t2_full, expected_start_ts=start_ts)
     par_val = compute_format_par(venue_obj, fmt, womens)
     chase_val = int(venue_obj["women_chase"] if womens else venue_obj["men_chase"])
@@ -865,9 +869,9 @@ def _build_match_record(
         "open_draw_odds": open_draw,
         "status": status_txt or "Scheduled",
         "state": state_txt or "Preview",
-        "pre_toss_sent": False,
-        "post_toss_sent": False,
-        "real_toss_confirmed": False,
+        "pre_toss_sent": already_underway,
+        "post_toss_sent": already_underway,
+        "real_toss_confirmed": already_underway,
         "session_sent": False,
         "mid_session_sent": False,
         "innings_sent": False,
@@ -1034,7 +1038,6 @@ def fetch_match_center(
     match_ended = False
     resolved_format = expected_format
 
-    # 1. Primary (Zero-Cost): ESPNcricinfo Scorepanel
     raw_espn_id = match_id.replace("espn_", "") if str(match_id).startswith("espn_") else ""
     espn_ev = _find_espn_event(raw_espn_id, t1, t2, t1_full, t2_full, expected_start_ts)
     if espn_ev:
@@ -1052,7 +1055,6 @@ def fetch_match_center(
 
     has_valid_overs = bool(innings_data and any(inn.get("overs", 0.0) > 0 for inn in innings_data))
 
-    # 2. Fast Hybrid Backup: RapidAPI Cricbuzz (fires instantly if ESPN lacks Toss, XI, or Live Overs)
     effective_cb_id = cb_id or (match_id if str(match_id).isdigit() else "")
     need_cricbuzz = (
         (need_xi and (not toss_winner or not xi_team1))
