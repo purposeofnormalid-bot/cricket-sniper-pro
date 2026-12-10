@@ -7,7 +7,7 @@ import pytz
 from config import LOCAL_TZ, STATE_FILE
 from data_fetchers import (
     fetch_todays_matches, fetch_match_center,
-    fetch_weather_dew, fetch_market_odds
+    fetch_weather_dew, fetch_market_odds, _pair_key
 )
 from ai_analyst import analyze_match_with_ai
 from sniper_engine import (
@@ -53,6 +53,10 @@ def save_state(state: dict):
         json.dump(state, f, indent=2, ensure_ascii=False)
 
 
+def _match_sig(m: dict) -> tuple:
+    return _pair_key(m.get("t1_full", m.get("t1", "")), m.get("t2_full", m.get("t2", "")), m.get("format", "T20"))
+
+
 def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
     o1_open = m.get("open_t1_odds")
     o2_open = m.get("open_t2_odds")
@@ -77,14 +81,14 @@ def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
         else:
             return (
                 f"{m['t1']} ({o1_open} ➔ {o1_now}, {np1}%) ও {m['t2']} ({o2_open} ➔ {o2_now}, {np2}%) "
-                f"ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
+                f"ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
             )
 
     if o1_now and o2_now:
         np1, np2, _ = devig_odds(o1_now, o2_now, curr_odds.get("draw_odds"))
         return f"প্রি-টস Match Winner Odds: {m['t1']} @ {o1_now} ({np1}%) vs {m['t2']} @ {o2_now} ({np2}%)।"
 
-    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
+    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
 
 
 def _max_window_seconds(fmt: str) -> int:
@@ -130,7 +134,6 @@ def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
             return True
         return False
 
-    # T20 & Hundred: Ultra-fast polling — 0 cooldown after 15 ov (1st inn) and 12 ov (2nd inn)
     if not m.get("session_sent") and inn_cnt == 1 and 0.1 <= last_ov < 2.5 and elapsed < 180:
         return True
     if m.get("session_sent") and not m.get("innings_sent") and inn_cnt == 1 and last_ov < 15.0 and elapsed < 240:
@@ -149,7 +152,7 @@ def run():
     state = load_state()
     state_changed = False
 
-    # ==================== 1. DAILY SYNC & CLEAN DISPLAY FILTER ====================
+    # ==================== 1. DAILY SYNC & DUPLICATE-FREE MERGE ====================
     if state.get("daily_synced_date") != today_str:
         prev_date = state.get("daily_synced_date")
         prev_matches = state.get("matches", [])
@@ -161,41 +164,60 @@ def run():
                     del state["history"][old_k]
 
         carry_over = []
+        seen_carry_sigs = set()
         for old_m in prev_matches:
             if old_m.get("post_match_sent"):
                 continue
             fmt_old = old_m.get("format", "T20")
             if 0 <= (now_ts - old_m.get("start_ts", 0)) <= _carry_over_limit_seconds(fmt_old):
+                sig = _match_sig(old_m)
+                if sig in seen_carry_sigs:
+                    continue
+                seen_carry_sigs.add(sig)
                 old_m["live_badge"] = "LIVE"
+                # রাত ১২টা পার হয়ে গেলে চলমান ম্যাচে আর কখনো Pre/Post Toss পাঠাবে না
+                if now_ts >= (old_m.get("start_ts", 0) + 1800):
+                    old_m["pre_toss_sent"] = True
+                    old_m["post_toss_sent"] = True
+                    old_m["real_toss_confirmed"] = True
                 carry_over.append(old_m)
 
         todays_matches, health = fetch_todays_matches()
 
-        display_ids = set()
-        display_matches = []
-        for cm in carry_over:
-            if cm.get("format") == "TEST" and cm["match_id"] not in display_ids:
-                display_matches.append(cm)
-                display_ids.add(cm["match_id"])
-        for tm in todays_matches:
-            if tm["match_id"] not in display_ids:
-                display_matches.append(tm)
-                display_ids.add(tm["match_id"])
-        display_matches.sort(key=lambda x: x["start_ts"])
-
         seen_ids = {m["match_id"] for m in carry_over}
+        seen_sigs = {_match_sig(m) for m in carry_over}
+
         merged_matches = list(carry_over)
         for tm in todays_matches:
-            if tm["match_id"] not in seen_ids:
+            sig = _match_sig(tm)
+            if tm["match_id"] not in seen_ids and sig not in seen_sigs:
                 merged_matches.append(tm)
                 seen_ids.add(tm["match_id"])
+                seen_sigs.add(sig)
+
+        display_ids = set()
+        display_sigs = set()
+        display_matches = []
+        for cm in carry_over:
+            sig = _match_sig(cm)
+            if cm.get("format") == "TEST" and cm["match_id"] not in display_ids and sig not in display_sigs:
+                display_matches.append(cm)
+                display_ids.add(cm["match_id"])
+                display_sigs.add(sig)
+        for tm in todays_matches:
+            sig = _match_sig(tm)
+            if tm["match_id"] not in display_ids and sig not in display_sigs:
+                display_matches.append(tm)
+                display_ids.add(tm["match_id"])
+                display_sigs.add(sig)
+        display_matches.sort(key=lambda x: x["start_ts"])
 
         state["daily_synced_date"] = today_str
         state["matches"] = merged_matches
         radar_msg = format_midnight_radar(today_str, display_matches, health)
         send_telegram(radar_msg)
         state_changed = True
-        print(f"[Daily Sync] Displayed {len(display_matches)} today matches ({len(carry_over)} background carry-over).")
+        print(f"[Daily Sync] Displayed {len(display_matches)} today matches ({len(carry_over)} carry-over).")
 
     # ==================== 2. ZERO-CREDIT LOCAL GATE ====================
     matches = state.get("matches", [])
@@ -319,6 +341,13 @@ def run():
         should_send_toss = (not m.get("post_toss_sent")) or (has_real_toss and not m.get("real_toss_confirmed"))
 
         if should_send_toss:
+            # টেস্ট ম্যাচ ১+ ঘণ্টা পার হয়ে গেলে আর ফেক Toss Delayed কার্ড পাঠাবে না
+            if is_test and now_ts >= (start_ts + 3600) and not has_real_toss:
+                m["post_toss_sent"] = True
+                m["real_toss_confirmed"] = True
+                state_changed = True
+                continue
+
             is_rain_delay = any(k in status_low for k in ["rain", "wet outfield", "delayed by"])
             feed_timeout = (not m.get("post_toss_sent")) and (now_ts >= (start_ts + (2700 if is_rain_delay else 900)))
             if not has_real_toss and not feed_timeout:
