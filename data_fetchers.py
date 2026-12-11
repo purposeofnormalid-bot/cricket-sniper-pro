@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 import pytz
 import requests
 from config import (
-    RAPIDAPI_KEYS, ODDS_API_KEYS,
-    CRICBUZZ_HOST, LOCAL_TZ,
+    RAPIDAPI_KEYS, SCRAPER_RAPIDAPI_KEYS, ODDS_API_KEYS,
+    CRICBUZZ_HOST, BEST_CRICBUZZ_HOST, MATCHSTAT_HOST, LOCAL_TZ,
     MENS_TOSS_BEFORE_START, WOMENS_TOSS_BEFORE_START,
     PRE_TOSS_LEAD_MINS, INCLUDE_ASSOCIATE_INTL,
     MAJOR_LEAGUE_KEYWORDS, MAJOR_FRANCHISE_TEAMS, BLOCKED_KEYWORDS,
@@ -27,12 +27,13 @@ _ESPN_HEADERS = {
     "Origin": "https://www.espncricinfo.com"
 }
 
-_ACTIVE_RAPID_IDX = 0
-_EXHAUSTED_RAPID_KEYS = set()
+_ACTIVE_RAPID_IDX = {}
+_EXHAUSTED_RAPID_KEYS = {}  # host -> set(keys)
 _ACTIVE_ODDS_IDX = 0
 _EXHAUSTED_ODDS_KEYS = set()
 
 _ODDS_RUN_CACHE = {"loaded": False, "events": []}
+_MATCHSTAT_EVENTS_CACHE = {"loaded": False, "events": []}
 _ESPN_FEED_CACHE = {"loaded": False, "items": [], "ok": False}
 _CB_LOOKUP_CACHE = {"loaded": False, "items": []}
 _GEO_CACHE = {}
@@ -54,38 +55,22 @@ EXTRA_FRANCHISE_TEAMS = {
 }
 
 _FALLBACK_CITY_COORDS = {
-    "nelson": (-41.3204, 173.2266),
-    "saxton": (-41.3204, 173.2266),
-    "bloemfontein": (-29.1173, 26.2089),
-    "mangaung": (-29.1173, 26.2089),
-    "potchefstroom": (-26.6967, 27.1008),
-    "jb marks": (-26.6967, 27.1008),
-    "kimberley": (-28.7383, 24.7567),
-    "east london": (-33.0056, 27.9089),
-    "buffalo park": (-33.0056, 27.9089),
-    "benoni": (-26.1885, 28.3208),
-    "paarl": (-33.7342, 18.9722),
-    "gqeberha": (-33.9665, 25.6104),
-    "port elizabeth": (-33.9665, 25.6104),
-    "cape town": (-33.9707, 18.4685),
-    "johannesburg": (-26.1318, 28.0575),
-    "centurion": (-25.8603, 28.1956),
-    "durban": (-29.8500, 31.0281),
-    "pretoria": (-25.7479, 28.2293),
-    "auckland": (-36.8749, 174.7448),
-    "wellington": (-41.3002, 174.7803),
-    "christchurch": (-43.5295, 172.6203),
-    "hamilton": (-37.7867, 175.2747),
-    "mount maunganui": (-37.6536, 176.1856),
-    "tauranga": (-37.6878, 176.1651),
-    "dunedin": (-45.8693, 170.5177),
-    "napier": (-39.5019, 176.9125),
-    "queenstown": (-45.0241, 168.7420),
-    "kirtipur": (27.6789, 85.2869),
-    "dominica": (15.3017, -61.3845),
-    "roseau": (15.3017, -61.3845),
-    "sharjah": (25.3312, 55.4209),
-    "dubai": (25.0468, 55.2189),
+    "nelson": (-41.3204, 173.2266), "saxton": (-41.3204, 173.2266),
+    "bloemfontein": (-29.1173, 26.2089), "mangaung": (-29.1173, 26.2089),
+    "potchefstroom": (-26.6967, 27.1008), "jb marks": (-26.6967, 27.1008),
+    "kimberley": (-28.7383, 24.7567), "east london": (-33.0056, 27.9089),
+    "buffalo park": (-33.0056, 27.9089), "benoni": (-26.1885, 28.3208),
+    "paarl": (-33.7342, 18.9722), "gqeberha": (-33.9665, 25.6104),
+    "port elizabeth": (-33.9665, 25.6104), "cape town": (-33.9707, 18.4685),
+    "johannesburg": (-26.1318, 28.0575), "centurion": (-25.8603, 28.1956),
+    "durban": (-29.8500, 31.0281), "pretoria": (-25.7479, 28.2293),
+    "auckland": (-36.8749, 174.7448), "wellington": (-41.3002, 174.7803),
+    "christchurch": (-43.5295, 172.6203), "hamilton": (-37.7867, 175.2747),
+    "mount maunganui": (-37.6536, 176.1856), "tauranga": (-37.6878, 176.1651),
+    "dunedin": (-45.8693, 170.5177), "napier": (-39.5019, 176.9125),
+    "queenstown": (-45.0241, 168.7420), "kirtipur": (27.6789, 85.2869),
+    "dominica": (15.3017, -61.3845), "roseau": (15.3017, -61.3845),
+    "sharjah": (25.3312, 55.4209), "dubai": (25.0468, 55.2189),
     "abu dhabi": (24.3964, 54.5408),
 }
 
@@ -153,11 +138,7 @@ def match_venue(venue_text: str) -> dict:
     clean_v = (venue_text or "").strip()
     v_low = clean_v.lower()
 
-    sorted_keys = sorted(
-        (k for k in VENUES_DB.keys() if k != "_default"),
-        key=len,
-        reverse=True
-    )
+    sorted_keys = sorted((k for k in VENUES_DB.keys() if k != "_default"), key=len, reverse=True)
     generic_words = {"oval", "park", "ground", "stadium", "arena", "field"}
 
     for key in sorted_keys:
@@ -188,7 +169,7 @@ def detect_match_format(raw_fmt: str, series: str = "", desc: str = "") -> str:
         return "HUNDRED"
     if any(k in blob for k in ["test", "4-day", "four-day", "five-day", "multi day", "multi-day", "first class", "first-class"]):
         return "TEST"
-    if any(k in blob for k in ["odi", "one day", "one-day", "list a", "50-over", "50 over"]):
+    if any(k in blob for k in ["odi", "one day", "one-day", "list a", "50-over", "50 over", "youth odi"]):
         return "ODI"
     return "T20"
 
@@ -238,10 +219,8 @@ def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: 
         return True
     if any(ft in teams_blob for ft in all_franchises):
         return True
-
     if _has_team_from_set(teams_blob, CORE_INTL_TEAMS):
         return True
-
     return False
 
 
@@ -354,13 +333,7 @@ def _get_espn_events(force_refresh: bool = False) -> list:
                                 continue
                             period_items.append((
                                 int(ls.get("period", idx_c + 1) or (idx_c + 1)),
-                                {
-                                    "team": c_short,
-                                    "team_full": c_full,
-                                    "runs": r_val,
-                                    "wickets": w_val,
-                                    "overs": o_val
-                                }
+                                {"team": c_short, "team_full": c_full, "runs": r_val, "wickets": w_val, "overs": o_val}
                             ))
                 if period_items:
                     period_items.sort(key=lambda x: x[0])
@@ -369,15 +342,17 @@ def _get_espn_events(force_refresh: bool = False) -> list:
                     innings.extend(_parse_score_string(competitors[0].get("score", ""), t1, t1_full))
                     innings.extend(_parse_score_string(competitors[1].get("score", ""), t2, t2_full))
 
+                # Auto-correct format if overs > 20 in a non-Test match
+                if fmt == "T20" and any(inn.get("overs", 0.0) > 20.0 for inn in innings):
+                    fmt = "ODI"
+
                 events_by_id[eid] = {
                     "espn_id": eid,
                     "series": series_name,
                     "desc": desc_txt,
                     "format": fmt,
-                    "t1": t1,
-                    "t2": t2,
-                    "t1_full": t1_full,
-                    "t2_full": t2_full,
+                    "t1": t1, "t2": t2,
+                    "t1_full": t1_full, "t2_full": t2_full,
                     "venue": venue_raw,
                     "start_ts": start_ts,
                     "status": status_txt,
@@ -424,41 +399,51 @@ def _find_espn_event(espn_id: str, t1: str, t2: str, t1_full: str, t2_full: str,
     return {}
 
 
-# ==================== MULTI-KEY RAPIDAPI CRICBUZZ ====================
+# ==================== MULTI-KEY RAPIDAPI ROTATION ENGINE ====================
 
-def _has_active_rapid_key() -> bool:
-    return any(k not in _EXHAUSTED_RAPID_KEYS for k in RAPIDAPI_KEYS)
+def _pool_for_host(host: str) -> list:
+    if host == BEST_CRICBUZZ_HOST:
+        return SCRAPER_RAPIDAPI_KEYS or RAPIDAPI_KEYS
+    return RAPIDAPI_KEYS
+
+
+def _has_active_rapid_key(host: str = CRICBUZZ_HOST) -> bool:
+    pool = _pool_for_host(host)
+    exhausted = _EXHAUSTED_RAPID_KEYS.get(host, set())
+    return any(k not in exhausted for k in pool)
 
 
 def _rapid_get(host: str, path: str, params: dict = None) -> dict:
-    global _ACTIVE_RAPID_IDX
-    if not RAPIDAPI_KEYS or not _has_active_rapid_key():
+    pool = _pool_for_host(host)
+    if not pool or not _has_active_rapid_key(host):
         return {}
 
-    total_keys = len(RAPIDAPI_KEYS)
+    exhausted = _EXHAUSTED_RAPID_KEYS.setdefault(host, set())
+    cur_idx = _ACTIVE_RAPID_IDX.get(host, 0)
+    total_keys = len(pool)
+
     for _ in range(total_keys):
-        idx = _ACTIVE_RAPID_IDX % total_keys
-        key = RAPIDAPI_KEYS[idx]
-        if key in _EXHAUSTED_RAPID_KEYS:
-            _ACTIVE_RAPID_IDX = (idx + 1) % total_keys
+        idx = cur_idx % total_keys
+        key = pool[idx]
+        if key in exhausted:
+            cur_idx = (idx + 1) % total_keys
             continue
 
-        key_tag = f"Key#{idx + 1}"
+        key_tag = f"{host.split('.')[0][:10]}#Key{idx + 1}"
         url = f"https://{host}{path}"
-        headers = {
-            "x-rapidapi-key": key,
-            "x-rapidapi-host": host
-        }
+        headers = {"x-rapidapi-key": key, "x-rapidapi-host": host}
         try:
             time.sleep(0.25)
             res = requests.get(url, headers=headers, params=params, timeout=12)
             if res.status_code == 200:
+                _ACTIVE_RAPID_IDX[host] = idx
                 return res.json()
             print(f"[RapidAPI {key_tag} Status] {path} -> {res.status_code}")
             if res.status_code in (401, 403, 429):
-                _EXHAUSTED_RAPID_KEYS.add(key)
-                _ACTIVE_RAPID_IDX = (idx + 1) % total_keys
-                if _has_active_rapid_key():
+                exhausted.add(key)
+                cur_idx = (idx + 1) % total_keys
+                _ACTIVE_RAPID_IDX[host] = cur_idx
+                if _has_active_rapid_key(host):
                     continue
                 return {}
             return {}
@@ -471,7 +456,7 @@ def _rapid_get(host: str, path: str, params: dict = None) -> dict:
 def _get_cricbuzz_lookup_items() -> list:
     if _CB_LOOKUP_CACHE["loaded"]:
         return _CB_LOOKUP_CACHE["items"]
-    if not _has_active_rapid_key():
+    if not _has_active_rapid_key(CRICBUZZ_HOST):
         _CB_LOOKUP_CACHE["loaded"] = True
         return []
 
@@ -523,7 +508,6 @@ def _find_cricbuzz_match_info(t1: str, t2: str, t1_full: str, t2_full: str, expe
             cb_ts = int(int(start_ms) / 1000)
             if abs(cb_ts - expected_start_ts) > 172800:
                 continue
-
         return info
     return {}
 
@@ -548,9 +532,7 @@ def _parse_cricbuzz_scard(scard: dict, t1: str, t2: str, t1_full: str, t2_full: 
         innings_data.append({
             "team": b_short or "BAT",
             "team_full": b_full or "Team",
-            "runs": runs,
-            "wickets": wkts,
-            "overs": overs
+            "runs": runs, "wickets": wkts, "overs": overs
         })
     return innings_data
 
@@ -576,6 +558,98 @@ def _extract_cricbuzz_xi(info: dict, t1_full: str, t2_full: str) -> tuple[list, 
             else:
                 xi_t2 = players[:11]
     return xi_t1, xi_t2
+
+
+# ==================== MATCHSTAT 18-BOOKMAKER ODDS ENGINE ====================
+
+def _fetch_matchstat_events() -> list:
+    if _MATCHSTAT_EVENTS_CACHE["loaded"]:
+        return _MATCHSTAT_EVENTS_CACHE["events"]
+    if not _has_active_rapid_key(MATCHSTAT_HOST):
+        _MATCHSTAT_EVENTS_CACHE["loaded"] = True
+        return []
+
+    today_str = datetime.now(BDT).strftime("%Y-%m-%d")
+    events = []
+    for path in [f"/api/v1/matches/date/{today_str}", "/api/v1/matches/live"]:
+        data = _rapid_get(MATCHSTAT_HOST, path)
+        if isinstance(data, dict):
+            ev_list = data.get("events") or data.get("matches") or data.get("data") or []
+            if isinstance(ev_list, list):
+                events.extend(ev_list)
+        elif isinstance(data, list):
+            events.extend(data)
+
+    _MATCHSTAT_EVENTS_CACHE["loaded"] = True
+    _MATCHSTAT_EVENTS_CACHE["events"] = events
+    print(f"[Matchstat] Cached {len(events)} cricket events for 18-bookmaker odds.")
+    return events
+
+
+def _parse_frac_or_dec(val) -> float | None:
+    if val is None:
+        return None
+    try:
+        s = str(val).strip()
+        if "/" in s:
+            num, den = s.split("/", 1)
+            return round(1.0 + (float(num) / float(den)), 2)
+        f = float(s)
+        return round(f, 2) if f > 1.01 else None
+    except Exception:
+        return None
+
+
+def _fetch_matchstat_odds(t1_full: str, t2_full: str) -> dict:
+    events = _fetch_matchstat_events()
+    target_eid = None
+    swapped = False
+
+    for ev in events:
+        h_obj = ev.get("homeTeam") or ev.get("home") or {}
+        a_obj = ev.get("awayTeam") or ev.get("away") or {}
+        h_name = h_obj.get("name") if isinstance(h_obj, dict) else str(h_obj)
+        a_name = a_obj.get("name") if isinstance(a_obj, dict) else str(a_obj)
+        if _team_matches(t1_full, h_name) and _team_matches(t2_full, a_name):
+            target_eid = str(ev.get("id") or ev.get("eventId") or "")
+            swapped = False
+            break
+        if _team_matches(t1_full, a_name) and _team_matches(t2_full, h_name):
+            target_eid = str(ev.get("id") or ev.get("eventId") or "")
+            swapped = True
+            break
+
+    if not target_eid:
+        return {}
+
+    odds_resp = _rapid_get(MATCHSTAT_HOST, f"/api/v1/event/{target_eid}/odds")
+    markets = odds_resp.get("markets") or []
+    for mkt in markets:
+        m_name = (mkt.get("marketName") or "").lower()
+        if any(k in m_name for k in ["full time", "winner", "1x2", "match"]):
+            choices = mkt.get("choices") or []
+            o_home, o_away, o_draw = None, None, None
+            for ch in choices:
+                c_name = (ch.get("name") or "").strip().lower()
+                val = _parse_frac_or_dec(ch.get("decimalValue") or ch.get("fractionalValue") or ch.get("odds"))
+                if not val:
+                    continue
+                if c_name in ("1", "home") or _team_matches(t1_full, c_name):
+                    o_home = val
+                elif c_name in ("2", "away") or _team_matches(t2_full, c_name):
+                    o_away = val
+                elif c_name in ("x", "draw"):
+                    o_draw = val
+            if o_home and o_away:
+                t1_o, t2_o = (o_away, o_home) if swapped else (o_home, o_away)
+                return {
+                    "odds_available": True,
+                    "source": "Matchstat (18 Books)",
+                    "t1_odds": t1_o,
+                    "t2_odds": t2_o,
+                    "draw_odds": o_draw
+                }
+    return {}
 
 
 # ==================== THE ODDS API ====================
@@ -687,17 +761,13 @@ def _team_matches(target_full: str, candidate: str) -> bool:
     c_low = (candidate or "").lower().strip()
     if not t_low or not c_low:
         return False
-
     if _squad_tier_tag(t_low) != _squad_tier_tag(c_low):
         return False
-
     if t_low == c_low:
         return True
     t_toks = _team_tokens(t_low)
     c_toks = _team_tokens(c_low)
-    if t_toks and c_toks and (t_toks & c_toks):
-        return True
-    return False
+    return bool(t_toks and c_toks and (t_toks & c_toks))
 
 
 def _pair_key(t1_full: str, t2_full: str, fmt: str = "") -> tuple:
@@ -828,7 +898,6 @@ def _build_match_record(
     else:
         live_badge = "UPCOMING"
 
-    # যদি ম্যাচ অলরেডি ৩০+ মিনিট আগে শুরু হয়ে থাকে (যেমন টেস্টের ২য়/৩য় দিন), তবে টস পুনরায় পাঠাবে না
     already_underway = (live_badge == "LIVE" and now_ts >= (start_ts + 1800))
 
     open_o1, open_o2, open_draw, _ = _match_event_odds(opening_events, t1_full, t2_full, expected_start_ts=start_ts)
@@ -836,58 +905,29 @@ def _build_match_record(
     chase_val = int(venue_obj["women_chase"] if womens else venue_obj["men_chase"])
 
     return {
-        "match_id": match_id,
-        "espn_id": espn_id,
-        "cb_id": cb_id,
-        "cricapi_id": cricapi_id,
-        "series": series or "International / Franchise",
-        "desc": desc,
-        "format": fmt,
-        "is_womens": womens,
-        "category": "Women's" if womens else "Men's",
+        "match_id": match_id, "espn_id": espn_id, "cb_id": cb_id, "cricapi_id": cricapi_id,
+        "series": series or "International / Franchise", "desc": desc, "format": fmt,
+        "is_womens": womens, "category": "Women's" if womens else "Men's",
         "live_badge": live_badge,
-        "t1": t1,
-        "t2": t2,
-        "t1_full": t1_full,
-        "t2_full": t2_full,
-        "venue": venue_obj["name"],
-        "par_score": par_val,
-        "chase_pct": chase_val,
-        "pitch": venue_obj["pitch"],
-        "lat": venue_obj["lat"],
-        "lon": venue_obj["lon"],
-        "start_ts": start_ts,
-        "time_tba": _is_placeholder_utc_midnight(start_ts),
+        "t1": t1, "t2": t2, "t1_full": t1_full, "t2_full": t2_full,
+        "venue": venue_obj["name"], "par_score": par_val, "chase_pct": chase_val,
+        "pitch": venue_obj["pitch"], "lat": venue_obj["lat"], "lon": venue_obj["lon"],
+        "start_ts": start_ts, "time_tba": _is_placeholder_utc_midnight(start_ts),
         "match_date_bdt": start_bdt.strftime("%Y-%m-%d"),
-        "toss_ts": toss_ts,
-        "pre_toss_ts": pre_toss_ts,
+        "toss_ts": toss_ts, "pre_toss_ts": pre_toss_ts,
         "start_bdt": start_bdt.strftime("%I:%M %p"),
         "toss_bdt": toss_bdt.strftime("%I:%M %p"),
         "pre_toss_bdt": pre_toss_bdt.strftime("%I:%M %p"),
-        "open_t1_odds": open_o1,
-        "open_t2_odds": open_o2,
-        "open_draw_odds": open_draw,
-        "status": status_txt or "Scheduled",
-        "state": state_txt or "Preview",
-        "pre_toss_sent": already_underway,
-        "post_toss_sent": already_underway,
+        "open_t1_odds": open_o1, "open_t2_odds": open_o2, "open_draw_odds": open_draw,
+        "status": status_txt or "Scheduled", "state": state_txt or "Preview",
+        "pre_toss_sent": already_underway, "post_toss_sent": already_underway,
         "real_toss_confirmed": already_underway,
-        "session_sent": False,
-        "mid_session_sent": False,
-        "innings_sent": False,
-        "chase_sent": False,
-        "post_match_sent": False,
-        "test_innings_notified": 0,
-        "test_last_stumps_date": "",
-        "test_4th_target_sent": False,
-        "sniper_fired": False,
-        "sniper_pick": None,
-        "sniper_odds": None,
-        "sniper_prob": None,
-        "sniper_units": 0.0,
-        "last_poll_ts": 0,
-        "last_inn_count": 0,
-        "last_overs": 0.0
+        "session_sent": False, "mid_session_sent": False,
+        "innings_sent": False, "chase_sent": False, "post_match_sent": False,
+        "test_innings_notified": 0, "test_last_stumps_date": "", "test_4th_target_sent": False,
+        "sniper_fired": False, "sniper_pick": None, "sniper_odds": None,
+        "sniper_prob": None, "sniper_units": 0.0,
+        "last_poll_ts": 0, "last_inn_count": 0, "last_overs": 0.0
     }
 
 
@@ -904,44 +944,8 @@ def fetch_todays_matches() -> tuple[list, dict]:
     seen_match_keys = set()
     todays_list = []
 
-    for ev in espn_items:
-        eid = str(ev.get("espn_id") or "")
-        start_ts = int(ev.get("start_ts") or 0)
-        if not eid or not start_ts:
-            continue
-
-        t1, t2 = ev["t1"], ev["t2"]
-        t1_full, t2_full = ev["t1_full"], ev["t2_full"]
-        series, desc = ev.get("series", ""), ev.get("desc", "")
-        fmt = ev.get("format", "T20")
-        state_txt, status_txt = ev.get("state", "Preview"), ev.get("status", "Scheduled")
-
-        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
-            continue
-        if not is_allowed_tier1_match(series, desc, "", "", t1_full, t2_full):
-            continue
-
-        start_ts = _resolve_exact_start_ts(start_ts, t1_full, t2_full, opening_events)
-        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
-            continue
-
-        pk = _pair_key(t1_full, t2_full, fmt)
-        date_key = pk + (datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT).strftime("%Y-%m-%d"),)
-        if date_key in seen_match_keys:
-            continue
-        seen_match_keys.add(date_key)
-
-        womens = is_womens_fixture(series, desc, t1_full, t2_full)
-        todays_list.append(_build_match_record(
-            match_id=f"espn_{eid}", espn_id=eid, cb_id="", cricapi_id="",
-            series=series, desc=desc, fmt=fmt, womens=womens,
-            t1=t1, t2=t2, t1_full=t1_full, t2_full=t2_full,
-            venue_raw=ev.get("venue", ""), start_ts=start_ts,
-            status_txt=status_txt, state_txt=state_txt,
-            opening_events=opening_events, now_ts=now_ts
-        ))
-
-    if _has_active_rapid_key():
+    # 1. Cricbuzz Primary for Schedule (Fastest Toss/Schedule)
+    if _has_active_rapid_key(CRICBUZZ_HOST):
         for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
             data = _rapid_get(CRICBUZZ_HOST, endpoint)
             if data:
@@ -988,13 +992,49 @@ def fetch_todays_matches() -> tuple[list, dict]:
                             opening_events=opening_events, now_ts=now_ts
                         ))
 
+    # 2. ESPN Public Fill-in (Free Unlimited)
+    for ev in espn_items:
+        eid = str(ev.get("espn_id") or "")
+        start_ts = int(ev.get("start_ts") or 0)
+        if not eid or not start_ts:
+            continue
+        t1, t2 = ev["t1"], ev["t2"]
+        t1_full, t2_full = ev["t1_full"], ev["t2_full"]
+        series, desc = ev.get("series", ""), ev.get("desc", "")
+        fmt = ev.get("format", "T20")
+        state_txt, status_txt = ev.get("state", "Preview"), ev.get("status", "Scheduled")
+
+        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
+            continue
+        if not is_allowed_tier1_match(series, desc, "", "", t1_full, t2_full):
+            continue
+        start_ts = _resolve_exact_start_ts(start_ts, t1_full, t2_full, opening_events)
+        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
+            continue
+
+        pk = _pair_key(t1_full, t2_full, fmt)
+        date_key = pk + (datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT).strftime("%Y-%m-%d"),)
+        if date_key in seen_match_keys:
+            continue
+        seen_match_keys.add(date_key)
+
+        womens = is_womens_fixture(series, desc, t1_full, t2_full)
+        todays_list.append(_build_match_record(
+            match_id=f"espn_{eid}", espn_id=eid, cb_id="", cricapi_id="",
+            series=series, desc=desc, fmt=fmt, womens=womens,
+            t1=t1, t2=t2, t1_full=t1_full, t2_full=t2_full,
+            venue_raw=ev.get("venue", ""), start_ts=start_ts,
+            status_txt=status_txt, state_txt=state_txt,
+            opening_events=opening_events, now_ts=now_ts
+        ))
+
     todays_list.sort(key=lambda x: x["start_ts"])
     health = {
         "cricbuzz": bool(espn_ok or cricbuzz_ok),
         "cricapi": bool(espn_ok),
         "backup": bool(cricbuzz_ok)
     }
-    print(f"[Hybrid Schedule] Found {len(todays_list)} matches (ESPN={espn_ok}, Cricbuzz={cricbuzz_ok}).")
+    print(f"[Hybrid Schedule] Found {len(todays_list)} matches (Cricbuzz={cricbuzz_ok}, ESPN={espn_ok}).")
     return todays_list, health
 
 
@@ -1003,38 +1043,24 @@ def _extract_toss_from_status(status: str) -> tuple[str, str]:
         return "", ""
     m_toss = re.search(
         r"(.+?)\s+(?:won the toss and\s+)?(?:opt|opted|chose|elected)\s+to\s+(bat|bowl|field)",
-        status,
-        re.IGNORECASE
+        status, re.IGNORECASE
     )
     if m_toss:
         winner = re.sub(r"\s*,\s*$", "", m_toss.group(1)).strip()
         dec = m_toss.group(2).strip().lower()
-        if dec == "field":
-            dec = "bowl"
-        return winner, dec
+        return winner, ("bowl" if dec == "field" else dec)
     return "", ""
 
 
 def fetch_match_center(
-    match_id: str,
-    cb_id: str = "",
-    cricapi_id: str = "",
-    need_xi: bool = False,
-    t1: str = "",
-    t2: str = "",
-    t1_full: str = "",
-    t2_full: str = "",
-    expected_start_ts: int = 0,
-    expected_format: str = "T20"
+    match_id: str, cb_id: str = "", cricapi_id: str = "",
+    need_xi: bool = False, t1: str = "", t2: str = "",
+    t1_full: str = "", t2_full: str = "",
+    expected_start_ts: int = 0, expected_format: str = "T20"
 ) -> dict:
     now_ts = int(time.time())
-    toss_winner = ""
-    toss_decision = ""
-    status = ""
-    state = ""
-    innings_data = []
-    xi_team1 = []
-    xi_team2 = []
+    toss_winner, toss_decision, status, state = "", "", "", ""
+    innings_data, xi_team1, xi_team2 = [], [], []
     match_ended = False
     resolved_format = expected_format
 
@@ -1044,8 +1070,8 @@ def fetch_match_center(
         status = espn_ev.get("status") or status
         state = espn_ev.get("state") or state
         match_ended = bool(espn_ev.get("match_ended"))
-        if espn_ev.get("format") == "TEST":
-            resolved_format = "TEST"
+        if espn_ev.get("format") in ("TEST", "ODI"):
+            resolved_format = espn_ev["format"]
         if espn_ev.get("innings"):
             innings_data = espn_ev["innings"]
         if espn_ev.get("toss_note"):
@@ -1054,13 +1080,10 @@ def fetch_match_center(
             toss_winner, toss_decision = _extract_toss_from_status(status)
 
     has_valid_overs = bool(innings_data and any(inn.get("overs", 0.0) > 0 for inn in innings_data))
-
     effective_cb_id = cb_id or (match_id if str(match_id).isdigit() else "")
-    need_cricbuzz = (
-        (need_xi and (not toss_winner or not xi_team1))
-        or (not has_valid_overs and now_ts >= expected_start_ts)
-    )
-    if need_cricbuzz and _has_active_rapid_key():
+    need_cricbuzz = (need_xi and (not toss_winner or not xi_team1)) or (not has_valid_overs and now_ts >= expected_start_ts)
+
+    if need_cricbuzz and _has_active_rapid_key(CRICBUZZ_HOST):
         if not effective_cb_id:
             cb_info = _find_cricbuzz_match_info(t1, t2, t1_full, t2_full, expected_start_ts)
             if cb_info:
@@ -1099,21 +1122,19 @@ def fetch_match_center(
                         match_ended = True
                         state = "Complete"
 
+    # Auto-correct format if overs > 20 in a non-Test match
+    if resolved_format == "T20" and any(inn.get("overs", 0.0) > 20.0 for inn in innings_data):
+        resolved_format = "ODI"
+
     if not toss_winner and status:
         toss_winner, toss_decision = _extract_toss_from_status(status)
 
     return {
-        "toss_winner": toss_winner,
-        "toss_decision": toss_decision,
-        "status": status,
-        "state": state,
-        "match_ended": match_ended,
-        "innings": innings_data,
-        "xi_t1": xi_team1,
-        "xi_t2": xi_team2,
+        "toss_winner": toss_winner, "toss_decision": toss_decision,
+        "status": status, "state": state, "match_ended": match_ended,
+        "innings": innings_data, "xi_t1": xi_team1, "xi_t2": xi_team2,
         "squad_ready": bool(toss_winner or xi_team1 or innings_data),
-        "resolved_cb_id": effective_cb_id,
-        "resolved_format": resolved_format
+        "resolved_cb_id": effective_cb_id, "resolved_format": resolved_format
     }
 
 
@@ -1153,49 +1174,39 @@ def fetch_weather_dew(lat: float, lon: float, target_ts: int, is_test: bool = Fa
                         rain_days += 1
 
             return {
-                "ok": True,
-                "temp": temp,
-                "humidity": hum,
-                "dew_point": dew,
-                "dew_spread": spread,
-                "rain_pct": rain,
-                "dew_tag": dew_tag,
+                "ok": True, "temp": temp, "humidity": hum, "dew_point": dew,
+                "dew_spread": spread, "rain_pct": rain, "dew_tag": dew_tag,
                 "test_rain_days": rain_days
             }
     except Exception as e:
         print(f"[Weather Warn] {e}")
 
     return {
-        "ok": False,
-        "temp": 26,
-        "humidity": 65,
-        "dew_point": 18.5,
-        "dew_spread": 3.5,
-        "rain_pct": 0,
-        "dew_tag": "Moderate Dew",
-        "test_rain_days": 0
+        "ok": False, "temp": 26, "humidity": 65, "dew_point": 18.5,
+        "dew_spread": 3.5, "rain_pct": 0, "dew_tag": "Moderate Dew", "test_rain_days": 0
     }
 
 
 def fetch_market_odds(t1_full: str, t2_full: str, include_odds_api: bool = True, expected_start_ts: int = 0) -> dict:
     result = {
-        "odds_available": False,
-        "source": "None",
-        "t1_odds": None,
-        "t2_odds": None,
-        "draw_odds": None
+        "odds_available": False, "source": "None",
+        "t1_odds": None, "t2_odds": None, "draw_odds": None
     }
 
+    # 1. Primary: The Odds API
     if include_odds_api:
         events = fetch_all_opening_odds()
         o1, o2, o_draw, src = _match_event_odds(events, t1_full, t2_full, expected_start_ts=expected_start_ts)
         if o1 and o2:
             result.update({
-                "odds_available": True,
-                "source": src,
-                "t1_odds": o1,
-                "t2_odds": o2,
-                "draw_odds": o_draw
+                "odds_available": True, "source": src,
+                "t1_odds": o1, "t2_odds": o2, "draw_odds": o_draw
             })
+            return result
+
+    # 2. Backup: Matchstat 18-Bookmaker Odds
+    ms_odds = _fetch_matchstat_odds(t1_full, t2_full)
+    if ms_odds.get("odds_available"):
+        result.update(ms_odds)
 
     return result
