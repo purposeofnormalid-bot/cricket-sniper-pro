@@ -1,37 +1,47 @@
 import os
 
-# RapidAPI (Cricbuzz) Auto-Rotation Pool
-RAPIDAPI_KEY = os.getenv("RAPIDAPI_KEY", "").strip()
-RAPIDAPI_KEY_2 = os.getenv("RAPIDAPI_KEY_2", "").strip()
-RAPIDAPI_KEY_3 = os.getenv("RAPIDAPI_KEY_3", "").strip()
-RAPIDAPI_KEYS = list(dict.fromkeys(k for k in [RAPIDAPI_KEY, RAPIDAPI_KEY_2, RAPIDAPI_KEY_3] if k))
+# RapidAPI Pool 1–8 (Cricbuzz + Matchstat 18-Bookmaker Odds)
+RAPIDAPI_KEYS = list(dict.fromkeys(
+    os.getenv(k, "").strip()
+    for k in [
+        "RAPIDAPI_KEY", "RAPIDAPI_KEY_2", "RAPIDAPI_KEY_3", "RAPIDAPI_KEY_4",
+        "RAPIDAPI_KEY_5", "RAPIDAPI_KEY_6", "RAPIDAPI_KEY_7", "RAPIDAPI_KEY_8"
+    ]
+    if os.getenv(k, "").strip()
+))
 
-# CricAPI Auto-Rotation Pool (3 active + 3 future slots ready)
-CRICAPI_KEY = os.getenv("CRICAPI_KEY", "").strip()
-CRICAPI_KEY_2 = os.getenv("CRICAPI_KEY_2", "").strip()
-CRICAPI_KEY_3 = os.getenv("CRICAPI_KEY_3", "").strip()
-CRICAPI_KEY_4 = os.getenv("CRICAPI_KEY_4", "").strip()
-CRICAPI_KEY_5 = os.getenv("CRICAPI_KEY_5", "").strip()
-CRICAPI_KEY_6 = os.getenv("CRICAPI_KEY_6", "").strip()
+# RapidAPI Pool 9–10 (Best Cricbuzz Scraper - 1000/mo each)
+SCRAPER_RAPIDAPI_KEYS = list(dict.fromkeys(
+    os.getenv(k, "").strip()
+    for k in ["RAPIDAPI_KEY_9", "RAPIDAPI_KEY_10"]
+    if os.getenv(k, "").strip()
+))
+
+# CricAPI Auto-Rotation Pool
 CRICAPI_KEYS = list(dict.fromkeys(
-    k for k in [
-        CRICAPI_KEY, CRICAPI_KEY_2, CRICAPI_KEY_3,
-        CRICAPI_KEY_4, CRICAPI_KEY_5, CRICAPI_KEY_6
-    ] if k
+    os.getenv(k, "").strip()
+    for k in [
+        "CRICAPI_KEY", "CRICAPI_KEY_2", "CRICAPI_KEY_3",
+        "CRICAPI_KEY_4", "CRICAPI_KEY_5", "CRICAPI_KEY_6"
+    ]
+    if os.getenv(k, "").strip()
 ))
 
 # The Odds API Auto-Rotation Pool
-ODDS_API_KEY = os.getenv("ODDS_API_KEY", "").strip()
-ODDS_API_KEY_2 = os.getenv("ODDS_API_KEY_2", "").strip()
-ODDS_API_KEY_3 = os.getenv("ODDS_API_KEY_3", "").strip()
-ODDS_API_KEYS = list(dict.fromkeys(k for k in [ODDS_API_KEY, ODDS_API_KEY_2, ODDS_API_KEY_3] if k))
+ODDS_API_KEYS = list(dict.fromkeys(
+    os.getenv(k, "").strip()
+    for k in ["ODDS_API_KEY", "ODDS_API_KEY_2", "ODDS_API_KEY_3"]
+    if os.getenv(k, "").strip()
+))
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
-# Active RapidAPI Host
+# Active RapidAPI Hosts
 CRICBUZZ_HOST = "cricbuzz-cricket.p.rapidapi.com"
+BEST_CRICBUZZ_HOST = "best-cricbuzz-scraper-free-1000-calls.p.rapidapi.com"
+MATCHSTAT_HOST = "cricket-api-data-live-scores-stats-odds-predictions.p.rapidapi.com"
 
 # Gemini Model Config
 GEMINI_PRIMARY_MODEL = "gemini-3.0-flash"
@@ -64,7 +74,7 @@ MAJOR_LEAGUE_KEYWORDS = [
     "super smash"
 ]
 
-# Exact Full Franchise Names (no single generic words like 'thunder' or 'titans')
+# Exact Full Franchise Names
 MAJOR_FRANCHISE_TEAMS = [
     "kolkata knight riders", "abu dhabi knight riders", "trinbago knight riders",
     "gulf giants", "desert vipers", "sharjah warriorz", "sharjah warriors",
@@ -102,7 +112,7 @@ MIN_VALUE_EDGE = 4.5
 SESSION_PROB_CAP = 78.0
 STATE_FILE = "state.json"
 
-# Manual exact BDT time override when CricAPI gives 00:00 UTC (06:00 AM BDT) placeholder
+# Manual exact BDT time override
 MANUAL_TIME_OVERRIDES = {
     "perth scorchers": "2026-12-05 14:20",
 }
