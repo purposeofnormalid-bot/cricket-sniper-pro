@@ -318,7 +318,7 @@
       "open_draw_odds": null,
       "status": "Postponed",
       "state": "Complete",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -336,7 +336,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "NEP",
+      "pre_toss_prob": 53.4
     },
     {
       "match_id": "155695",
