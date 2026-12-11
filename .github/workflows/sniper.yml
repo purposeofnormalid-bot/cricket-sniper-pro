@@ -7,6 +7,10 @@ on:
     - cron: '8,18,28,38,48,58 * * * *'
   workflow_dispatch:
 
+concurrency:
+  group: cricket-sniper-pro-engine
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -30,6 +34,13 @@ jobs:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           RAPIDAPI_KEY_2: ${{ secrets.RAPIDAPI_KEY_2 }}
           RAPIDAPI_KEY_3: ${{ secrets.RAPIDAPI_KEY_3 }}
+          RAPIDAPI_KEY_4: ${{ secrets.RAPIDAPI_KEY_4 }}
+          RAPIDAPI_KEY_5: ${{ secrets.RAPIDAPI_KEY_5 }}
+          RAPIDAPI_KEY_6: ${{ secrets.RAPIDAPI_KEY_6 }}
+          RAPIDAPI_KEY_7: ${{ secrets.RAPIDAPI_KEY_7 }}
+          RAPIDAPI_KEY_8: ${{ secrets.RAPIDAPI_KEY_8 }}
+          RAPIDAPI_KEY_9: ${{ secrets.RAPIDAPI_KEY_9 }}
+          RAPIDAPI_KEY_10: ${{ secrets.RAPIDAPI_KEY_10 }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           ODDS_API_KEY_2: ${{ secrets.ODDS_API_KEY_2 }}
           ODDS_API_KEY_3: ${{ secrets.ODDS_API_KEY_3 }}
