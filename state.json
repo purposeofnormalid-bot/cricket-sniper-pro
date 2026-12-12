@@ -276,9 +276,9 @@
       "sniper_odds": null,
       "sniper_prob": 53.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797036928,
+      "last_poll_ts": 1797037221,
       "last_inn_count": 1,
-      "last_overs": 9.2,
+      "last_overs": 10.0,
       "pre_toss_fav": "NZW",
       "pre_toss_prob": 53.0
     },
@@ -2291,5 +2291,5 @@
     "dropped": 19,
     "net_units": 0.0
   },
-  "morning_synced_date": ""
+  "morning_synced_date": "2026-12-12"
 }
