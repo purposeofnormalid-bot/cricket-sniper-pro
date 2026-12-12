@@ -342,7 +342,6 @@ def _get_espn_events(force_refresh: bool = False) -> list:
                     innings.extend(_parse_score_string(competitors[0].get("score", ""), t1, t1_full))
                     innings.extend(_parse_score_string(competitors[1].get("score", ""), t2, t2_full))
 
-                # Auto-correct format if overs > 20 in a non-Test match
                 if fmt == "T20" and any(inn.get("overs", 0.0) > 20.0 for inn in innings):
                     fmt = "ODI"
 
@@ -944,7 +943,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
     seen_match_keys = set()
     todays_list = []
 
-    # 1. Cricbuzz Primary for Schedule (Fastest Toss/Schedule)
+    # 1. Cricbuzz Primary for Schedule + ESPN Venue/Time Cross-Check
     if _has_active_rapid_key(CRICBUZZ_HOST):
         for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
             data = _rapid_get(CRICBUZZ_HOST, endpoint)
@@ -975,16 +974,34 @@ def fetch_todays_matches() -> tuple[list, dict]:
                         t2_full = info.get("team2", {}).get("teamName", t2)
                         if not is_allowed_tier1_match(series, desc, m_type, "", t1_full, t2_full):
                             continue
+
+                        # Universal ESPN Cross-Check (Fixes Cricbuzz venue glitches & links ESPN ID)
+                        espn_match = _find_espn_event("", t1, t2, t1_full, t2_full, start_ts)
+                        v_info = info.get("venueInfo") or {}
+                        cb_venue = ", ".join(p for p in [v_info.get("ground", ""), v_info.get("city", "")] if p)
+                        espn_venue = (espn_match.get("venue") or "").strip() if espn_match else ""
+                        if espn_venue:
+                            if cb_venue and cb_venue.lower() != espn_venue.lower():
+                                print(f"[Venue Cross-Check] {t1} vs {t2}: Cricbuzz='{cb_venue}' -> ESPN='{espn_venue}'")
+                            venue_raw = espn_venue
+                        else:
+                            venue_raw = cb_venue
+
+                        # Time Cross-Check (Resolve 00:00 UTC placeholders)
+                        if _is_placeholder_utc_midnight(start_ts) and espn_match and espn_match.get("start_ts") and not _is_placeholder_utc_midnight(espn_match["start_ts"]):
+                            start_ts = espn_match["start_ts"]
+                        start_ts = _resolve_exact_start_ts(start_ts, t1_full, t2_full, opening_events)
+
                         pk = _pair_key(t1_full, t2_full, fmt)
                         date_key = pk + (datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT).strftime("%Y-%m-%d"),)
                         if date_key in seen_match_keys:
                             continue
                         seen_match_keys.add(date_key)
-                        v_info = info.get("venueInfo") or {}
-                        venue_raw = ", ".join(p for p in [v_info.get("ground", ""), v_info.get("city", "")] if p)
+
                         womens = is_womens_fixture(series, desc, t1_full, t2_full)
                         todays_list.append(_build_match_record(
                             match_id=mid, cb_id=mid, cricapi_id="",
+                            espn_id=str(espn_match.get("espn_id") or "") if espn_match else "",
                             series=series, desc=desc, fmt=fmt, womens=womens,
                             t1=t1, t2=t2, t1_full=t1_full, t2_full=t2_full,
                             venue_raw=venue_raw, start_ts=start_ts,
@@ -1122,7 +1139,6 @@ def fetch_match_center(
                         match_ended = True
                         state = "Complete"
 
-    # Auto-correct format if overs > 20 in a non-Test match
     if resolved_format == "T20" and any(inn.get("overs", 0.0) > 20.0 for inn in innings_data):
         resolved_format = "ODI"
 
