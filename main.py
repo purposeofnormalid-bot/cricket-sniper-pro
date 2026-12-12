@@ -71,24 +71,27 @@ def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
         shift1 = round(np1 - op1, 1)
         if shift1 >= 2.0:
             return (
-                f"{m['t1']} অডস {o1_open} ➔ {o1_now} (🔥 +{shift1}% Steam — স্মার্ট মানি {m['t1']}-এ ঢুকছে), "
-                f"অন্যদিকে {m['t2']} {o2_open} ➔ {o2_now} (📉 -{shift1}% Drift)।"
+                f"{m['t1']} অডস {o1_open} ➔ {o1_now} (🔥 +{shift1}% Steam — {m['t1']}-এর দিকে বড় টাকা ঢুকছে, ম্যাচ জেতার কনফিডেন্স হাই: {np1}%), "
+                f"অন্যদিকে {m['t2']} {o2_open} ➔ {o2_now} ({np2}%, চাপে আছে)।"
             )
         elif shift1 <= -2.0:
             s2 = abs(shift1)
             return (
-                f"{m['t2']} অডস {o2_open} ➔ {o2_now} (🔥 +{s2}% Steam — স্মার্ট মানি {m['t2']}-এ ঢুকছে), "
-                f"অন্যদিকে {m['t1']} {o1_open} ➔ {o1_now} (📉 -{s2}% Drift)।"
+                f"{m['t2']} অডস {o2_open} ➔ {o2_now} (🔥 +{s2}% Steam — {m['t2']}-এর দিকে বড় টাকা ঢুকছে, ম্যাচ জেতার কনফিডেন্স হাই: {np2}%), "
+                f"অন্যদিকে {m['t1']} {o1_open} ➔ {o1_now} ({np1}%, চাপে আছে)।"
             )
         else:
+            fav = m['t1'] if np1 >= np2 else m['t2']
+            fav_p = max(np1, np2)
             return (
                 f"{m['t1']} ({o1_open} ➔ {o1_now}, {np1}%) ও {m['t2']} ({o2_open} ➔ {o2_now}, {np2}%) "
-                f"ওপেনিং লাইনে স্থিতিশীল রয়েছে (STABLE)।"
+                f"স্থিতিশীল রয়েছে—মার্কেট অনুযায়ী {fav} ({fav_p}%) এগিয়ে।"
             )
 
     if o1_now and o2_now:
         np1, np2, _ = devig_odds(o1_now, o2_now, curr_odds.get("draw_odds"))
-        return f"প্রি-টস Match Winner Odds: {m['t1']} @ {o1_now} ({np1}%) vs {m['t2']} @ {o2_now} ({np2}%)।"
+        fav = m['t1'] if np1 >= np2 else m['t2']
+        return f"প্রি-টস Match Odds: {m['t1']} @ {o1_now} ({np1}%) vs {m['t2']} @ {o2_now} ({np2}%) — {fav} ফেভারিট।"
 
     return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
 
@@ -112,7 +115,7 @@ def _carry_over_limit_seconds(fmt: str) -> int:
 def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
     elapsed = now_ts - int(m.get("last_poll_ts", 0))
     if not m.get("post_toss_sent") or not m.get("real_toss_confirmed"):
-        if m.get("time_tba") and elapsed < 1800:
+        if m.get("time_tba") and elapsed < 900:
             return True
         return False
 
@@ -233,7 +236,7 @@ def run():
         state_changed = True
         print(f"[Daily Sync] Displayed {len(display_matches)} today matches ({len(carry_over)} carry-over).")
 
-    # ==================== 1B. AUTO MORNING RE-SYNC (7:00 AM BDT / POST-UTC MIDNIGHT) ====================
+    # ==================== 1B. AUTO MORNING RE-SYNC (7:00 AM BDT) ====================
     elif now_bdt.hour >= 7 and state.get("morning_synced_date") != today_str:
         fresh_matches, _ = fetch_todays_matches()
         existing_matches = state.get("matches", [])
@@ -289,12 +292,12 @@ def run():
         toss_ts = m["toss_ts"]
         pre_toss_ts = m["pre_toss_ts"]
 
-        # Stage 1: PRE-TOSS
+        # Stage 1: PRE-TOSS (TBA ম্যাচও আর স্কিপ করবে না)
         if not m.get("pre_toss_sent"):
-            if m.get("time_tba") or now_ts >= start_ts:
+            if (not m.get("time_tba")) and now_ts >= start_ts:
                 m["pre_toss_sent"] = True
                 state_changed = True
-            elif pre_toss_ts <= now_ts < start_ts:
+            elif pre_toss_ts <= now_ts:
                 print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: PRE_TOSS")
                 weather = fetch_weather_dew(m["lat"], m["lon"], start_ts, is_test=is_test)
                 odds_now = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True, expected_start_ts=start_ts)
@@ -341,10 +344,11 @@ def run():
         if center.get("resolved_cb_id") and not m.get("cb_id"):
             m["cb_id"] = center["resolved_cb_id"]
             state_changed = True
-        if center.get("resolved_format") == "TEST" and fmt != "TEST":
-            m["format"] = "TEST"
-            fmt = "TEST"
-            is_test = True
+        res_fmt = center.get("resolved_format")
+        if res_fmt in ("TEST", "ODI") and fmt != res_fmt:
+            m["format"] = res_fmt
+            fmt = res_fmt
+            is_test = (fmt == "TEST")
             state_changed = True
 
         innings = center.get("innings", [])
@@ -376,7 +380,7 @@ def run():
                     state_changed = True
             continue
 
-        # Stage 2: CONFIRMED TOSS
+        # Stage 2: CONFIRMED TOSS (আসল টস কনফার্ম না হওয়া পর্যন্ত মেসেজ যাবে না)
         has_real_toss = bool(center.get("toss_winner")) or (len(innings) >= 1 and innings[0]["overs"] > 0)
         should_send_toss = (not m.get("post_toss_sent")) or (has_real_toss and not m.get("real_toss_confirmed"))
 
@@ -387,13 +391,11 @@ def run():
                 state_changed = True
                 continue
 
-            is_rain_delay = any(k in status_low for k in ["rain", "wet outfield", "delayed by"])
-            feed_timeout = (not m.get("post_toss_sent")) and (now_ts >= (start_ts + (2700 if is_rain_delay else 900)))
-            if not has_real_toss and not feed_timeout:
-                print(f"[Rain/Delay Wait] {m['t1']} vs {m['t2']} ({fmt}) — Waiting for toss.")
+            if not has_real_toss:
+                print(f"[Toss Wait] {m['t1']} vs {m['t2']} ({fmt}) — Waiting for real toss confirmation.")
                 continue
 
-            print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_TOSS (real={has_real_toss})")
+            print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_TOSS (real=True)")
             weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=is_test)
             odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True, expected_start_ts=start_ts)
 
@@ -419,28 +421,17 @@ def run():
             gate = evaluate_three_gates(m, center, ai_data, odds_data, weather)
             msg = format_post_toss_verdict(m, center, gate, odds_data, ai_data, weather)
             if send_telegram(msg):
-                was_pending = m.get("post_toss_sent") and not m.get("real_toss_confirmed")
                 m["post_toss_sent"] = True
-                if has_real_toss:
-                    m["real_toss_confirmed"] = True
-                if not was_pending:
-                    m["sniper_fired"] = gate["fired"]
-                    m["sniper_pick"] = gate["pick"]
-                    m["sniper_odds"] = gate["decimal_odds"]
-                    m["sniper_prob"] = gate["fav_prob"]
-                    m["sniper_units"] = gate["units"]
-                    if gate["fired"]:
-                        state["ledger"]["fired"] += 1
-                    elif gate.get("tier") == "DROP":
-                        state["ledger"]["dropped"] += 1
-                elif gate["fired"] and not m.get("sniper_fired"):
-                    m["sniper_fired"] = True
-                    m["sniper_pick"] = gate["pick"]
-                    m["sniper_odds"] = gate["decimal_odds"]
-                    m["sniper_prob"] = gate["fav_prob"]
-                    m["sniper_units"] = gate["units"]
+                m["real_toss_confirmed"] = True
+                m["sniper_fired"] = gate["fired"]
+                m["sniper_pick"] = gate["pick"]
+                m["sniper_odds"] = gate["decimal_odds"]
+                m["sniper_prob"] = gate["fav_prob"]
+                m["sniper_units"] = gate["units"]
+                if gate["fired"]:
                     state["ledger"]["fired"] += 1
-                    state["ledger"]["dropped"] = max(0, state["ledger"]["dropped"] - 1)
+                elif gate.get("tier") == "DROP":
+                    state["ledger"]["dropped"] += 1
                 state_changed = True
 
         # Branch A: TEST MATCH ROUTER
@@ -526,7 +517,7 @@ def run():
                         state_changed = True
             continue
 
-        # Branch C: T20 & THE HUNDRED ROUTER
+        # Branch C: T20 & THE HUNDRED ROUTER (3.5 Ov Fast Trigger)
         if m.get("post_toss_sent") and not m.get("session_sent") and len(innings) >= 1:
             inn1 = innings[0]
             pp_min = 3.0 if fmt == "HUNDRED" else 3.5
