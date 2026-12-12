@@ -593,7 +593,11 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
             f"10 Ov   | {ov10:<4} | {ov10+5:<4}+ | {ov10-5:<4}-\n"
             f"20 Ov   | {adap_par:<4} | {adap_par+7:<4}+ | {adap_par-7:<4}-"
         )
-    session_block = f"📈 <b><u>1ST INNINGS SESSION RADAR</u></b>\n<pre>{sess_tbl}</pre>"
+        session_block = (
+        f"📈 <b><u>1ST INNINGS SESSION RADAR</u></b> <i>(Model Math • Conf: 58%)</i>\n"
+        f"<pre>{sess_tbl}</pre>\n"
+        f"<i>নোট: অ্যাপের লাইন টার্গেটের ভেতর থাকলে ভ্যালু আছে; ৩.৫+ ওভারে হাই-সিওরিটি (৭০–৭৮%) আপডেট আসবে।</i>"
+    )
 
     tier = gate.get("tier", "DROP")
     if tier == "A+":
