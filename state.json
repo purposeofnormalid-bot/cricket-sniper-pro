@@ -260,7 +260,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 12, 09:50 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -278,7 +278,12 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_t1_odds": 2.53,
+      "pre_toss_t2_odds": 1.5,
+      "pre_toss_draw_odds": null,
+      "pre_toss_fav": "PRS",
+      "pre_toss_prob": 62.8
     },
     {
       "match_id": "175430",
