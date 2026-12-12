@@ -107,7 +107,7 @@
       "sniper_odds": 1.26,
       "sniper_prob": 74.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797110427,
+      "last_poll_ts": 1797110722,
       "last_inn_count": 1,
       "last_overs": 20.0,
       "pre_toss_t1_odds": 1.25,
@@ -258,7 +258,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 12, 22:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -276,7 +276,9 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "WIW",
+      "pre_toss_prob": 53.0
     },
     {
       "match_id": "151613",
