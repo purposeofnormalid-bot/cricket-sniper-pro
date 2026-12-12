@@ -882,7 +882,8 @@ def _build_match_record(
 ) -> dict:
     venue_obj = match_venue(venue_raw)
     start_bdt = datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT)
-    toss_before = WOMENS_TOSS_BEFORE_START if womens else MENS_TOSS_BEFORE_START
+        is_mens_bbl = (not womens) and any(k in f"{series} {desc}".lower() for k in ("big bash", "bbl"))
+    toss_before = WOMENS_TOSS_BEFORE_START if womens else (BBL_TOSS_BEFORE_START if is_mens_bbl else MENS_TOSS_BEFORE_START)
     toss_ts = start_ts - (toss_before * 60)
     pre_toss_ts = toss_ts - (PRE_TOSS_LEAD_MINS * 60)
 
