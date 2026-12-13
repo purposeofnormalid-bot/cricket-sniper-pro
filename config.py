@@ -98,13 +98,17 @@ MAJOR_FRANCHISE_TEAMS = [
     "manchester originals", "northern superchargers", "birmingham phoenix", "welsh fire"
 ]
 
-# Blocked Local / Domestic / Club / T10 / 90-Ball Keywords
+# Blocked Local / Domestic / Club / T10 / A-Team / Postponed Keywords
 BLOCKED_KEYWORDS = [
     "syed mushtaq", "softball", "ranji", "vijay hazare", "deodhar",
     "duleep", "irani", "sheffield", "county", "csa 4-day", "quaid-e-azam",
     "super 90", "super90", "pro50", "gelephu", "ncl ",
     "u19", "under 19", "under-19", "warm-up", "practice",
-    "ecs ", "t10", "club ", "district", "academy", "premier division"
+    "ecs ", "t10", "club ", "district", "academy", "premier division",
+    "postponed", "cancelled", "canceled",
+    "india a", "england lions", "england a", "south africa a",
+    "australia a", "new zealand a", "pakistan a", "pakistan shaheens",
+    "bangladesh a", "west indies a", "sri lanka a", "emerging"
 ]
 
 # 3-Gate Sniper Thresholds
