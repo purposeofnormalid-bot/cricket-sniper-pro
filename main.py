@@ -292,7 +292,7 @@ def run():
         toss_ts = m["toss_ts"]
         pre_toss_ts = m["pre_toss_ts"]
 
-        # Stage 1: PRE-TOSS (TBA ম্যাচও আর স্কিপ করবে না)
+        # Stage 1: PRE-TOSS
         if not m.get("pre_toss_sent"):
             if (not m.get("time_tba")) and now_ts >= start_ts:
                 m["pre_toss_sent"] = True
@@ -380,7 +380,14 @@ def run():
                     state_changed = True
             continue
 
-        # Stage 2: CONFIRMED TOSS (আসল টস কনফার্ম না হওয়া পর্যন্ত মেসেজ যাবে না)
+        # Stage 2: CONFIRMED TOSS (ওভার শুরু হলে কিন্তু টস ফিড মিস থাকলে ১ম ব্যাটিং টিম দিয়ে অটো-কনফার্ম)
+        if not center.get("toss_winner") and len(innings) >= 1 and innings[0]["overs"] > 0:
+            bat_first = innings[0].get("team_full") or innings[0].get("team") or ""
+            if bat_first:
+                center["toss_winner"] = bat_first
+                center["toss_decision"] = "bat"
+                center["toss_inferred"] = True
+
         has_real_toss = bool(center.get("toss_winner")) or (len(innings) >= 1 and innings[0]["overs"] > 0)
         should_send_toss = (not m.get("post_toss_sent")) or (has_real_toss and not m.get("real_toss_confirmed"))
 
