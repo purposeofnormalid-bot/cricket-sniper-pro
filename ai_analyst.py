@@ -6,6 +6,14 @@ import requests
 from config import GEMINI_API_KEY, MIN_MODEL_PROB, MIN_VALUE_EDGE
 
 _DISCOVERED_MODELS_CACHE = None
+_FOREIGN_SCRIPT_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\u0900-\u097F]+")
+
+
+def _clean_bn_text(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = _FOREIGN_SCRIPT_RE.sub("", str(text))
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
 
 
 def _extract_json_block(text: str) -> dict:
@@ -406,7 +414,7 @@ def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage
     prompt = f"""
 You are an elite quantitative cricket betting analyst writing for a sharp Bangladeshi bettor.
 Return ONLY valid JSON matching the schema below.
-Write in crisp, natural Bengali (use English cricket terms: Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Match Odds, Steam, Drift). NEVER write awkward Bengali translations like "বাজার প্রোটেকশন" — use "মার্কেট অডস" or "অডস ফ্লো". Do NOT use double quotes inside Bengali text.
+Write strictly in Bengali and English ONLY (NEVER use Urdu, Arabic, or Hindi characters). Use English cricket terms: Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Match Odds, Steam, Drift. NEVER write awkward Bengali translations like "বাজার প্রোটেকশন" — use "মার্কেট অডস" or "অডস ফ্লো". Do NOT use double quotes inside Bengali text.
 
 FORMAT RULE:
 - {format_rules}
@@ -500,20 +508,25 @@ RETURN EXACT JSON SCHEMA:
     for str_key in ["pitch_type", "squad_audit", "key_risk"]:
         val = parsed.get(str_key)
         if isinstance(val, str) and len(val.strip()) > 3:
-            result[str_key] = val.strip()
+            cleaned_v = _clean_bn_text(val)
+            if cleaned_v:
+                result[str_key] = cleaned_v
 
     if isinstance(parsed.get("toss_edge"), list) and len(parsed["toss_edge"]) >= 2:
-        te_clean = [str(x).strip() for x in parsed["toss_edge"][:4] if str(x).strip()]
+        te_clean = [_clean_bn_text(x) for x in parsed["toss_edge"][:4] if _clean_bn_text(x)]
         if len(te_clean) >= 2 and "%" not in te_clean[1]:
             te_clean[1] = (
                 f"Asymmetric Toss Swing: {mm['fav']} টস জিতে {mm['toss_pref']} নিলে +{mm['fav_swing']}% সুইং হয়ে "
                 f"{mm['fav_proj']}% চান্স পাবে, যেখানে {mm['dog']} জিতলে +{mm['dog_swing']}% ({mm['dog_proj']}%) — "
                 + te_clean[1].split(":", 1)[-1].strip()
             )
-        result["toss_edge"] = te_clean
+        if te_clean:
+            result["toss_edge"] = te_clean
 
     if isinstance(parsed.get("needs_toss_more"), list) and len(parsed["needs_toss_more"]) >= 2:
-        result["needs_toss_more"] = [str(x).strip() for x in parsed["needs_toss_more"][:3] if str(x).strip()]
+        nt_clean = [_clean_bn_text(x) for x in parsed["needs_toss_more"][:3] if _clean_bn_text(x)]
+        if nt_clean:
+            result["needs_toss_more"] = nt_clean
 
     fav_final = result["favored_team"]
     dog_final = t2 if fav_final == t1 else t1
