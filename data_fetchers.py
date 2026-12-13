@@ -29,6 +29,7 @@ _ESPN_HEADERS = {
 
 _ACTIVE_RAPID_IDX = {}
 _EXHAUSTED_RAPID_KEYS = {}  # host -> set(keys)
+_RAPID_POOL_LOGGED = set()
 _ACTIVE_ODDS_IDX = 0
 _EXHAUSTED_ODDS_KEYS = set()
 
@@ -198,15 +199,25 @@ def is_womens_fixture(series: str, desc: str, t1: str, t2: str) -> bool:
     return any(k in blob for k in keywords)
 
 
-def _has_team_from_set(text_low: str, team_set: set) -> bool:
-    for team in team_set:
-        if re.search(rf"\b{re.escape(team)}\b", text_low):
-            return True
-    return False
+def _is_exact_core_intl_team(team_name: str) -> bool:
+    s = (team_name or "").lower().strip()
+    if not s:
+        return False
+    s = re.sub(r"\b(women'?s?|men'?s?)\b", "", s)
+    s = re.sub(r"[\-\s]+w$", "", s)
+    s = re.sub(r"[^a-z\s]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s in CORE_INTL_TEAMS
+
+
+def _matches_league_kw(blob: str, kw: str) -> bool:
+    if len(kw) <= 5:
+        return bool(re.search(rf"\b{re.escape(kw)}\b", blob))
+    return kw in blob
 
 
 def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: str, t1: str = "", t2: str = "") -> bool:
-    blob = f"{series} {desc} {t1} {t2}".lower()
+    blob = f"{series} {desc} {source_cat} {t1} {t2}".lower()
     teams_blob = f"{t1} {t2}".lower()
 
     if any(bk in blob for bk in BLOCKED_KEYWORDS):
@@ -215,11 +226,11 @@ def is_allowed_tier1_match(series: str, desc: str, match_type: str, source_cat: 
     all_leagues = set(MAJOR_LEAGUE_KEYWORDS) | EXTRA_MAJOR_LEAGUES
     all_franchises = set(MAJOR_FRANCHISE_TEAMS) | EXTRA_FRANCHISE_TEAMS
 
-    if any(lk in blob for lk in all_leagues):
+    if any(_matches_league_kw(blob, lk) for lk in all_leagues):
         return True
     if any(ft in teams_blob for ft in all_franchises):
         return True
-    if _has_team_from_set(teams_blob, CORE_INTL_TEAMS):
+    if _is_exact_core_intl_team(t1) or _is_exact_core_intl_team(t2):
         return True
     return False
 
@@ -414,6 +425,9 @@ def _has_active_rapid_key(host: str = CRICBUZZ_HOST) -> bool:
 
 def _rapid_get(host: str, path: str, params: dict = None) -> dict:
     pool = _pool_for_host(host)
+    if host not in _RAPID_POOL_LOGGED:
+        _RAPID_POOL_LOGGED.add(host)
+        print(f"[RapidAPI Pool] {host.split('.')[0][:10]}: {len(pool)} unique key(s) loaded.")
     if not pool or not _has_active_rapid_key(host):
         return {}
 
@@ -432,8 +446,11 @@ def _rapid_get(host: str, path: str, params: dict = None) -> dict:
         url = f"https://{host}{path}"
         headers = {"x-rapidapi-key": key, "x-rapidapi-host": host}
         try:
-            time.sleep(0.25)
+            time.sleep(1.2)
             res = requests.get(url, headers=headers, params=params, timeout=12)
+            if res.status_code == 429:
+                time.sleep(2.2)
+                res = requests.get(url, headers=headers, params=params, timeout=12)
             if res.status_code == 200:
                 _ACTIVE_RAPID_IDX[host] = idx
                 return res.json()
@@ -948,6 +965,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
     if _has_active_rapid_key(CRICBUZZ_HOST):
         for endpoint in ["/matches/v1/live", "/matches/v1/upcoming"]:
             data = _rapid_get(CRICBUZZ_HOST, endpoint)
+            cb_raw_cnt = 0
             if data:
                 cricbuzz_ok = True
             for tm in data.get("typeMatches", []):
@@ -956,6 +974,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
                     wrapper = sm.get("seriesAdWrapper") or sm
                     s_name = wrapper.get("seriesName", "")
                     for m in wrapper.get("matches", []):
+                        cb_raw_cnt += 1
                         info = m.get("matchInfo", {})
                         mid = str(info.get("matchId", ""))
                         start_ms = info.get("startDate")
@@ -973,10 +992,9 @@ def fetch_todays_matches() -> tuple[list, dict]:
                         t2 = info.get("team2", {}).get("teamSName") or info.get("team2", {}).get("teamName", "Team B")
                         t1_full = info.get("team1", {}).get("teamName", t1)
                         t2_full = info.get("team2", {}).get("teamName", t2)
-                        if not is_allowed_tier1_match(series, desc, m_type, "", t1_full, t2_full):
+                        if not is_allowed_tier1_match(series, desc, m_type, status_txt, t1_full, t2_full):
                             continue
 
-                        # Universal ESPN Cross-Check (Fixes Cricbuzz venue glitches & links ESPN ID)
                         espn_match = _find_espn_event("", t1, t2, t1_full, t2_full, start_ts)
                         v_info = info.get("venueInfo") or {}
                         cb_venue = ", ".join(p for p in [v_info.get("ground", ""), v_info.get("city", "")] if p)
@@ -988,7 +1006,6 @@ def fetch_todays_matches() -> tuple[list, dict]:
                         else:
                             venue_raw = cb_venue
 
-                        # Time Cross-Check (Resolve 00:00 UTC placeholders)
                         if _is_placeholder_utc_midnight(start_ts) and espn_match and espn_match.get("start_ts") and not _is_placeholder_utc_midnight(espn_match["start_ts"]):
                             start_ts = espn_match["start_ts"]
                         start_ts = _resolve_exact_start_ts(start_ts, t1_full, t2_full, opening_events)
@@ -1009,6 +1026,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
                             status_txt=status_txt, state_txt=state_txt,
                             opening_events=opening_events, now_ts=now_ts
                         ))
+            print(f"[Cricbuzz {endpoint}] Raw matches: {cb_raw_cnt}")
 
     # 2. ESPN Public Fill-in (Free Unlimited)
     for ev in espn_items:
@@ -1024,7 +1042,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
 
         if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
             continue
-        if not is_allowed_tier1_match(series, desc, "", "", t1_full, t2_full):
+        if not is_allowed_tier1_match(series, desc, "", status_txt, t1_full, t2_full):
             continue
         start_ts = _resolve_exact_start_ts(start_ts, t1_full, t2_full, opening_events)
         if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
