@@ -45,6 +45,7 @@ jobs:
           ODDS_API_KEY_2: ${{ secrets.ODDS_API_KEY_2 }}
           ODDS_API_KEY_3: ${{ secrets.ODDS_API_KEY_3 }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CRICAPI_KEY: ${{ secrets.CRICAPI_KEY }}
@@ -59,9 +60,23 @@ jobs:
         run: |
           git config user.name "Sniper Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add state.json
-          if ! git diff --staged --quiet; then
-            git commit -m "chore: update sniper state"
-            git pull --rebase
-            git push
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            cp state.json /tmp/state_latest.json
+            for i in 1 2 3; do
+              rm -f state.json
+              git checkout -- state.json 2>/dev/null || true
+              git pull --rebase origin main
+              cp /tmp/state_latest.json state.json
+              git add state.json
+              if git diff --staged --quiet; then
+                break
+              fi
+              git commit -m "chore: update sniper state"
+              if git push origin main; then
+                break
+              fi
+              git fetch origin main
+              git reset --hard origin/main
+              sleep 2
+            done
           fi
