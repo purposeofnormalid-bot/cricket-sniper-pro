@@ -773,7 +773,7 @@ def _pair_key(t1_full: str, t2_full: str, fmt: str = "") -> tuple:
     k1 = f"{'_'.join(sorted(_team_tokens(t1_full)))}_{_squad_tier_tag(t1_full)}"
     k2 = f"{'_'.join(sorted(_team_tokens(t2_full)))}_{_squad_tier_tag(t2_full)}"
     w_tag = "W" if ("women" in f"{t1_full} {t2_full}".lower()) else "M"
-    return tuple(sorted([k1, k2])) + (w_tag, fmt or "ANY")
+    return tuple(sorted([k1, k2])) + (w_tag,)
 
 
 def _is_placeholder_utc_midnight(ts: int) -> bool:
@@ -1162,41 +1162,44 @@ def fetch_weather_dew(lat: float, lon: float, target_ts: int, is_test: bool = Fa
         f"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation_probability"
         f"&forecast_days={days}&timezone=UTC"
     )
-    try:
-        res = requests.get(url, timeout=12)
-        if res.status_code == 200:
-            hourly = res.json().get("hourly", {})
-            times = hourly.get("time", [])
-            rains = hourly.get("precipitation_probability", [])
-            target_hour = datetime.fromtimestamp(target_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:00")
-            idx = times.index(target_hour) if target_hour in times else 0
-            temp = hourly["temperature_2m"][idx]
-            hum = hourly["relative_humidity_2m"][idx]
-            dew = hourly["dew_point_2m"][idx]
-            rain = rains[idx] if idx < len(rains) else 0
-            spread = round(max(0.5, temp - dew), 1)
+    for attempt in range(3):
+        try:
+            res = requests.get(url, timeout=12)
+            if res.status_code == 200:
+                hourly = res.json().get("hourly", {})
+                times = hourly.get("time", [])
+                rains = hourly.get("precipitation_probability", [])
+                target_hour = datetime.fromtimestamp(target_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:00")
+                idx = times.index(target_hour) if target_hour in times else 0
+                temp = hourly["temperature_2m"][idx]
+                hum = hourly["relative_humidity_2m"][idx]
+                dew = hourly["dew_point_2m"][idx]
+                rain = rains[idx] if idx < len(rains) else 0
+                spread = round(max(0.5, temp - dew), 1)
 
-            if spread <= 2.5 and hum >= 75:
-                dew_tag = "High Dew"
-            elif spread <= 4.5:
-                dew_tag = "Moderate Dew"
-            else:
-                dew_tag = "Low Dew"
+                if spread <= 2.5 and hum >= 75:
+                    dew_tag = "High Dew"
+                elif spread <= 4.5:
+                    dew_tag = "Moderate Dew"
+                else:
+                    dew_tag = "Low Dew"
 
-            rain_days = 0
-            if is_test and rains:
-                for d in range(min(5, len(rains) // 24)):
-                    day_slice = rains[d * 24:(d + 1) * 24]
-                    if day_slice and max(day_slice) >= 55:
-                        rain_days += 1
+                rain_days = 0
+                if is_test and rains:
+                    for d in range(min(5, len(rains) // 24)):
+                        day_slice = rains[d * 24:(d + 1) * 24]
+                        if day_slice and max(day_slice) >= 55:
+                            rain_days += 1
 
-            return {
-                "ok": True, "temp": temp, "humidity": hum, "dew_point": dew,
-                "dew_spread": spread, "rain_pct": rain, "dew_tag": dew_tag,
-                "test_rain_days": rain_days
-            }
-    except Exception as e:
-        print(f"[Weather Warn] {e}")
+                return {
+                    "ok": True, "temp": temp, "humidity": hum, "dew_point": dew,
+                    "dew_spread": spread, "rain_pct": rain, "dew_tag": dew_tag,
+                    "test_rain_days": rain_days
+                }
+        except Exception as e:
+            print(f"[Weather Warn] Attempt {attempt + 1}: {e}")
+        if attempt < 2:
+            time.sleep(2.0)
 
     return {
         "ok": False, "temp": 26, "humidity": 65, "dew_point": 18.5,
