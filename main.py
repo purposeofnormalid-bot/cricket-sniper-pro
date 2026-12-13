@@ -7,7 +7,8 @@ import pytz
 from config import LOCAL_TZ, STATE_FILE
 from data_fetchers import (
     fetch_todays_matches, fetch_match_center,
-    fetch_weather_dew, fetch_market_odds, _pair_key
+    fetch_weather_dew, fetch_market_odds, _pair_key,
+    is_allowed_tier1_match
 )
 from ai_analyst import analyze_match_with_ai
 from sniper_engine import (
@@ -34,6 +35,7 @@ def load_state() -> dict:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, dict) and "matches" in data:
+                    data.setdefault("morning_synced_date", "")
                     ledger = data.setdefault("ledger", {})
                     for k, v in default_ledger.items():
                         ledger.setdefault(k, v)
@@ -42,6 +44,7 @@ def load_state() -> dict:
             pass
     return {
         "daily_synced_date": "",
+        "morning_synced_date": "",
         "matches": [],
         "history": {},
         "ledger": default_ledger
@@ -151,6 +154,18 @@ def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
     return False
 
 
+def _format_morning_added_alert(today_str: str, added: list) -> str:
+    lines = [f"🆕 SCHEDULE BACKUP SYNC • {today_str}", ""]
+    for idx, m in enumerate(added, 1):
+        lines.append(f"{idx}. {m['t1_full']} vs {m['t2_full']} ({m['format']} • {m['category']})")
+        lines.append(f"🏆 {m['series']}")
+        lines.append(f"🏟 {m['venue']}")
+        lines.append(f"⏰ Pre-Toss: {m['pre_toss_bdt']} | Toss: {m['toss_bdt']} | Match: {m['start_bdt']} BDT")
+        lines.append("")
+    lines.append("✅ 00:00 UTC সিঙ্কের পর আজকের মিস হওয়া Tier-1 ম্যাচ শিডিউলে যুক্ত হয়েছে।")
+    return "\n".join(lines)
+
+
 def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> bool:
     changed = False
     fmt = m.get("format", "T20")
@@ -247,7 +262,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 changed = True
         return changed
 
-    # Stage 2: CONFIRMED TOSS (ওভার শুরু হলে কিন্তু টস ফিড মিস থাকলে ১ম ব্যাটিং টিম দিয়ে অটো-কনফার্ম)
+    # Stage 2: CONFIRMED TOSS
     if not center.get("toss_winner") and len(innings) >= 1 and innings[0]["overs"] > 0:
         bat_first = innings[0].get("team_full") or innings[0].get("team") or ""
         if bat_first:
@@ -450,6 +465,20 @@ def run():
     state = load_state()
     state_changed = False
 
+    # Auto-clean any previously queued non-Tier-1/domestic matches
+    raw_matches = state.get("matches", [])
+    cleaned_matches = []
+    for m in raw_matches:
+        if (not m.get("pre_toss_sent")) and (not is_allowed_tier1_match(
+            m.get("series", ""), m.get("desc", ""), "", m.get("status", ""),
+            m.get("t1_full", ""), m.get("t2_full", "")
+        )):
+            print(f"[Auto-Clean] Removed non-Tier-1 match: {m.get('t1_full')} vs {m.get('t2_full')}")
+            state_changed = True
+            continue
+        cleaned_matches.append(m)
+    state["matches"] = cleaned_matches
+
     # ==================== 1. DAILY MIDNIGHT SYNC (DATE-AWARE & DUPLICATE-FREE) ====================
     if state.get("daily_synced_date") != today_str:
         prev_date = state.get("daily_synced_date")
@@ -510,11 +539,38 @@ def run():
         display_matches.sort(key=lambda x: x["start_ts"])
 
         state["daily_synced_date"] = today_str
+        state["morning_synced_date"] = ""
         state["matches"] = merged_matches
         radar_msg = format_midnight_radar(today_str, display_matches, health)
         send_telegram(radar_msg)
         state_changed = True
         print(f"[Daily Sync] Displayed {len(display_matches)} today matches ({len(carry_over)} carry-over).")
+
+    # ==================== 1B. 6:00 AM BDT (00:00 UTC) BACKUP SYNC ====================
+    elif now_bdt.hour >= 6 and state.get("morning_synced_date") != today_str:
+        fresh_matches, _ = fetch_todays_matches()
+        existing_matches = state.get("matches", [])
+        seen_ids = {m["match_id"] for m in existing_matches}
+        seen_sigs = {_match_sig(m) for m in existing_matches}
+
+        added = []
+        for fm in fresh_matches:
+            sig = _match_sig(fm)
+            if fm["match_id"] not in seen_ids and sig not in seen_sigs:
+                existing_matches.append(fm)
+                added.append(fm)
+                seen_ids.add(fm["match_id"])
+                seen_sigs.add(sig)
+
+        state["morning_synced_date"] = today_str
+        if added:
+            existing_matches.sort(key=lambda x: x["start_ts"])
+            state["matches"] = existing_matches
+            send_telegram(_format_morning_added_alert(today_str, added))
+            print(f"[Backup Sync] Added {len(added)} missed Tier-1 match(es).")
+        else:
+            print("[Backup Sync] All Tier-1 matches already synced.")
+        state_changed = True
 
     # ==================== 2. ZERO-CREDIT LOCAL GATE ====================
     matches = state.get("matches", [])
