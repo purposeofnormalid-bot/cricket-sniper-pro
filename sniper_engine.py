@@ -386,6 +386,11 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
         dew_factor = 3.5 if "High" in dew_tag else (1.5 if "Moderate" in dew_tag else 0.0)
         dyn_swing = round(max(1.5, min(8.5, abs(chase_pct - 50) * 0.35 + dew_factor)), 1)
 
+    border = "+--------+---------+-------------+"
+
+    def _row(c1: str, c2: str, c3: str) -> str:
+        return f"| {c1:<6} |{c2:^9}|{c3:^13}|"
+
     if is_league:
         lab_header = "🧪 TOSS LAB • [LEAGUE]"
         m1_label, m1_data = "M1 Dew", f"{spread:.1f}°C"
@@ -403,52 +408,71 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
         else:
             m2_side, m2_team = "EDGE", edge_team
             r2_txt = f"• <b>M2 Swg:</b> ২% বা বেশি ➔ <b>{esc(m2_team)} (Edge)</b>"
+
+        m1_pick = _lab_pick_str(m1_team, m1_side)
+        m2_pick = _lab_pick_str(m2_team, m2_side)
+        m["toss_lab_pick"] = m1_team
+        m["toss_lab_tier"] = "LEAGUE"
+
+        if _is_same_team(m1_team, m2_team, m):
+            sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
+        else:
+            sync_line = f"SYNC ➔ 🟡 SPLIT • Shift: {m1_team} (M1)"
+
+        table_lines = [
+            lab_header, border, _row("Method", "Data", "Pick"), border,
+            _row(m1_label, m1_data, m1_pick), _row(m2_label, m2_data, m2_pick),
+            border, sync_line
+        ]
+        pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
+        reasons_block = f"{r1_txt}\n{r2_txt}"
     else:
         lab_header = "🧪 TOSS LAB • [INTL • TEST]" if fmt == "TEST" else "🧪 TOSS LAB • [INTL]"
-        m1_label, m1_data = "M1 Swg", f"+{dyn_swing:.1f}%"
+        odds_available = bool(
+            (m.get("pre_toss_t1_odds") and m.get("pre_toss_t2_odds"))
+            or (m.get("open_t1_odds") and m.get("open_t2_odds"))
+        )
+        odds_tag = "Verified" if odds_available else "Pending"
+
         if dyn_swing < 4.0:
             m1_side, m1_team = "NEED", needs_team
-            r1_txt = f"• <b>M1 Swg:</b> ৪%-এর কম ➔ <b>{esc(m1_team)} (Need)</b>"
+            side_lbl = "Need"
+            rule_txt = f"• <b>M1 Swg:</b> ৪%-এর কম ➔ <b>{esc(m1_team)} (Need)</b> | Odds: <code>{odds_tag}</code>"
         else:
             m1_side, m1_team = "EDGE", edge_team
-            r1_txt = f"• <b>M1 Swg:</b> ৪% বা বেশি ➔ <b>{esc(m1_team)} (Edge)</b>"
+            side_lbl = "Edge"
+            rule_txt = f"• <b>M1 Swg:</b> ৪% বা বেশি ➔ <b>{esc(m1_team)} (Edge)</b> | Odds: <code>{odds_tag}</code>"
 
-        m2_label, m2_data = "M2 Dew", f"{spread:.1f}°C"
-        if spread < 8.0:
-            m2_side, m2_team = "NEED", needs_team
-            r2_txt = f"• <b>M2 Dew:</b> ৮°C-এর কম ➔ <b>{esc(m2_team)} (Need)</b>"
+        if dyn_swing >= 2.5:
+            tier_line = f"STATUS ➔ 🔥 TIER 1 (A+ PLAY): {m1_team} ({side_lbl})"
+            m["toss_lab_pick"] = m1_team
+            m["toss_lab_tier"] = "TIER 1"
+            m1_pick = _lab_pick_str(m1_team, m1_side)
+        elif odds_available or dyn_swing >= 1.9:
+            tier_line = f"STATUS ➔ ✅ TIER 2 (STANDARD): {m1_team} ({side_lbl})"
+            m["toss_lab_pick"] = m1_team
+            m["toss_lab_tier"] = "TIER 2"
+            m1_pick = _lab_pick_str(m1_team, m1_side)
         else:
-            m2_side, m2_team = "EDGE", edge_team
-            r2_txt = f"• <b>M2 Dew:</b> ৮°C বা বেশি ➔ <b>{esc(m2_team)} (Edge)</b>"
+            tier_line = "STATUS ➔ ⛔ INTL SKIP (No Odds + Swg≤1.5%)"
+            m["toss_lab_pick"] = "SKIP"
+            m["toss_lab_tier"] = "SKIP"
+            m1_pick = "SKIP (50/50)"
 
-    m1_pick = _lab_pick_str(m1_team, m1_side)
-    m2_pick = _lab_pick_str(m2_team, m2_side)
+        table_lines = [
+            lab_header, border, _row("Method", "Data", "Pick"), border,
+            _row("M1 Swg", f"+{dyn_swing:.1f}%", m1_pick),
+            border, tier_line
+        ]
+        pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
+        reasons_block = rule_txt
 
-    odds_pending = not (m.get("open_t1_odds") and m.get("open_t2_odds"))
-    if (not is_league) and (dyn_swing <= 1.5) and odds_pending:
-        sync_line = "SYNC ➔ ⚠️ INTL SKIP (No Odds + Swg≤1.5%)"
-    elif _is_same_team(m1_team, m2_team, m):
-        sync_line = f"SYNC ➔ 🟢 DOUBLE SYNC: {m1_team}"
-    else:
-        sync_line = f"SYNC ➔ 🟡 SPLIT • Shift: {m1_team} (M1)"
-
-    border = "+--------+---------+-------------+"
-
-    def _row(c1: str, c2: str, c3: str) -> str:
-        return f"| {c1:<6} |{c2:^9}|{c3:^13}|"
-
-    table_lines = [
-        lab_header, border, _row("Method", "Data", "Pick"), border,
-        _row(m1_label, m1_data, m1_pick), _row(m2_label, m2_data, m2_pick),
-        border, sync_line
-    ]
-    pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
-    reasons_block = f"{r1_txt}\n{r2_txt}"
     rules_box = (
         "<blockquote expandable>📖 <b>TOSS LAB RULES (মনে রাখার সূত্র)</b>\n"
-        "• <b>League:</b> M1 Dew (৮°C-এর কম Need, ৮°C বা বেশি Edge) | M2 Swing (২%-এর কম Need, ২% বা বেশি Edge)\n"
-        "• <b>Intl:</b> M1 Swing (৪%-এর কম Need, ৪% বা বেশি Edge) | M2 Dew (৮°C-এর কম Need, ৮°C বা বেশি Edge)\n"
-        "• <b>Safety:</b> Intl ম্যাচে Odds Pending + Swing ≤1.5% হলে অটোমেটিক SKIP হবে।</blockquote>"
+        "• <b>League:</b> M1 Dew (৮°C-এর কম Need, ৮°C+ Edge) | M2 Swing (২%-এর কম Need, ২%+ Edge)\n"
+        "• <b>Intl Tier 1 (🔥 A+):</b> Swing ≥ ২.৫% (অডস থাকুক বা না থাকুক)\n"
+        "• <b>Intl Tier 2 (✅ Std):</b> Live Odds আছে অথবা Swing ১.৯%–২.৪%\n"
+        "• <b>Intl SKIP (⛔):</b> No Odds + Swing ≤ ১.৫% (অটো স্কিপ)</blockquote>"
     )
     return f"{pre_box}\n{reasons_block}\n{rules_box}"
 
@@ -529,23 +553,38 @@ def format_pre_toss_blueprint(m: dict, weather: dict, ai: dict) -> str:
 def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: dict, weather: dict) -> str:
     fmt = m.get("format", "T20")
     t_win = _pretty_team(center.get("toss_winner", ""))
-    toss_str = (
-        f"{esc(t_win)} won &amp; chose to <b><u>{esc(center['toss_decision']).upper()}</u></b>"
-        if t_win else "Toss Delayed / Pending on Feed"
-    )
-
-    hit_badge = ""
     if t_win:
-        lab_target = ai.get("toss_edge_team") or m.get("pre_toss_fav") or ""
-        if lab_target:
-            hit_badge = " ➔ ✅ <b>TOSS HIT</b>" if _is_same_team(t_win, lab_target, m) else " ➔ ❌ <b>TOSS MISS</b>"
+        if center.get("toss_inferred"):
+            toss_str = f"{esc(t_win)} batting first <i>(Auto-Confirmed from Live Play)</i>"
+        else:
+            toss_str = f"{esc(t_win)} won &amp; chose to <b><u>{esc(center['toss_decision']).upper()}</u></b>"
+    else:
+        toss_str = "Toss Delayed / Pending on Feed"
+
+    audit_line = ""
+    if t_win:
+        parts = []
+        lab_pick = m.get("toss_lab_pick") or ""
+        if lab_pick == "SKIP":
+            parts.append("🧪 <b>Toss Lab:</b> ⛔ SKIP")
+        elif lab_pick:
+            lab_ok = _is_same_team(t_win, lab_pick, m)
+            parts.append(f"🧪 <b>Toss Lab ({esc(lab_pick)}):</b> {'✅ HIT' if lab_ok else '❌ MISS'}")
+
+        fav_target = ai.get("favored_team") or m.get("pre_toss_fav") or ""
+        if fav_target:
+            fav_ok = _is_same_team(t_win, fav_target, m)
+            parts.append(f"🎯 <b>Match Fav ({esc(fav_target)}):</b> {'✅ HIT' if fav_ok else '❌ MISS'}")
+
+        if parts:
+            audit_line = "\n" + " | ".join(parts)
 
     if fmt == "TEST":
         return (
             f"{_match_top_line(m)}\n"
             f"🪙 <b><u>TEST MATCH • CONFIRMED TOSS</u></b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"📢 <b>Toss:</b> {toss_str}{hit_badge}\n"
+            f"📢 <b>Toss:</b> {toss_str}{audit_line}\n"
             f"🏟️ <i>{esc(m['venue'])}</i> • 5-Day Rain Risk: <code>{weather.get('test_rain_days', 0)}/5</code> days\n\n"
             f"<blockquote>📊 <i>টেস্ট ম্যাচে শুধু টস ও ইনিংস/স্টাম্পস আপডেট চালু থাকবে।</i></blockquote>"
         )
@@ -593,7 +632,8 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
             f"10 Ov   | {ov10:<4} | {ov10+5:<4}+ | {ov10-5:<4}-\n"
             f"20 Ov   | {adap_par:<4} | {adap_par+7:<4}+ | {adap_par-7:<4}-"
         )
-        session_block = (
+
+    session_block = (
         f"📈 <b><u>1ST INNINGS SESSION RADAR</u></b> <i>(Model Math • Conf: 58%)</i>\n"
         f"<pre>{sess_tbl}</pre>\n"
         f"<i>নোট: অ্যাপের লাইন টার্গেটের ভেতর থাকলে ভ্যালু আছে; ৩.৫+ ওভারে হাই-সিওরিটি (৭০–৭৮%) আপডেট আসবে।</i>"
@@ -637,7 +677,7 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
         f"{_match_top_line(m)}\n"
         f"🪙 <b><u>CONFIRMED TOSS • MATCH SNIPER</u></b>\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"📢 <b>Toss:</b> {toss_str}{hit_badge}\n"
+        f"📢 <b>Toss:</b> {toss_str}{audit_line}\n"
         f"👥 <b>Squad Audit:</b> <i>{esc(ai['squad_audit'])}</i>\n"
         f"📊 <b>Odds:</b> {odds_str} | Model: {model_str}\n\n"
         f"🛡️ <b><u>3-GATE VERIFICATION</u></b>\n"
