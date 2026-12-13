@@ -1,6 +1,61 @@
 {
-  "daily_synced_date": "",
-  "matches": [],
+  "daily_synced_date": "2026-12-14",
+  "matches": [
+    {
+      "match_id": "175450",
+      "espn_id": "",
+      "cb_id": "175450",
+      "cricapi_id": "",
+      "series": "International League T20 2026",
+      "desc": "30th Match",
+      "format": "T20",
+      "is_womens": false,
+      "category": "Men's",
+      "live_badge": "UPCOMING",
+      "t1": "ADKR",
+      "t2": "DCP",
+      "t1_full": "Abu Dhabi Knight Riders",
+      "t2_full": "Dubai Capitals",
+      "venue": "Sheikh Zayed Stadium, Abu Dhabi",
+      "par_score": 164,
+      "chase_pct": 58,
+      "pitch": "True Bounce / Evening Dew",
+      "lat": 24.3967,
+      "lon": 54.5408,
+      "start_ts": 1797258600,
+      "time_tba": false,
+      "match_date_bdt": "2026-12-14",
+      "toss_ts": 1797256800,
+      "pre_toss_ts": 1797255600,
+      "start_bdt": "08:30 PM",
+      "toss_bdt": "08:00 PM",
+      "pre_toss_bdt": "07:40 PM",
+      "open_t1_odds": null,
+      "open_t2_odds": null,
+      "open_draw_odds": null,
+      "status": "Match starts at Dec 14, 14:30 GMT",
+      "state": "Preview",
+      "pre_toss_sent": false,
+      "post_toss_sent": false,
+      "real_toss_confirmed": false,
+      "session_sent": false,
+      "mid_session_sent": false,
+      "innings_sent": false,
+      "chase_sent": false,
+      "post_match_sent": false,
+      "test_innings_notified": 0,
+      "test_last_stumps_date": "",
+      "test_4th_target_sent": false,
+      "sniper_fired": false,
+      "sniper_pick": null,
+      "sniper_odds": null,
+      "sniper_prob": null,
+      "sniper_units": 0.0,
+      "last_poll_ts": 0,
+      "last_inn_count": 0,
+      "last_overs": 0.0
+    }
+  ],
   "history": {
     "2026-12-05": [
       {
@@ -2759,5 +2814,5 @@
     "dropped": 22,
     "net_units": 0.0
   },
-  "morning_synced_date": "2026-12-13"
+  "morning_synced_date": ""
 }
