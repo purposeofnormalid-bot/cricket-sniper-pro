@@ -1,7 +1,7 @@
 import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import pytz
 import requests
 from config import (
@@ -74,6 +74,19 @@ _FALLBACK_CITY_COORDS = {
     "sharjah": (25.3312, 55.4209), "dubai": (25.0468, 55.2189),
     "abu dhabi": (24.3964, 54.5408),
 }
+
+
+def get_sync_cycle_window(now_bdt: datetime = None) -> tuple[str, int, int]:
+    """সকাল ৬:১০ AM BDT থেকে পরদিন সকাল ৮:১০ AM BDT পর্যন্ত ২৬-ঘণ্টার রোলিং সাইকেল।"""
+    if now_bdt is None:
+        now_bdt = datetime.now(BDT)
+    base_day = now_bdt.date()
+    if (now_bdt.hour < 6) or (now_bdt.hour == 6 and now_bdt.minute < 10):
+        base_day = base_day - timedelta(days=1)
+    cycle_start_dt = BDT.localize(datetime(base_day.year, base_day.month, base_day.day, 6, 10, 0))
+    cycle_start_ts = int(cycle_start_dt.timestamp())
+    cycle_end_ts = cycle_start_ts + (26 * 3600)
+    return base_day.strftime("%Y-%m-%d"), cycle_start_ts, cycle_end_ts
 
 
 def load_venues():
@@ -878,9 +891,8 @@ def _short_code(full_name: str) -> str:
     return full_name[:3].upper() if full_name else "TBA"
 
 
-def _is_relevant_today(start_ts: int, fmt: str, state_txt: str, status_txt: str, today_str: str, now_ts: int) -> bool:
-    start_bdt = datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT)
-    if start_bdt.strftime("%Y-%m-%d") == today_str:
+def _is_relevant_in_window(start_ts: int, fmt: str, state_txt: str, status_txt: str, win_start_ts: int, win_end_ts: int, now_ts: int) -> bool:
+    if (win_start_ts - 7200) <= start_ts <= win_end_ts:
         return True
     if fmt == "TEST":
         st_low = f"{state_txt} {status_txt}".lower()
@@ -950,7 +962,7 @@ def _build_match_record(
 
 def fetch_todays_matches() -> tuple[list, dict]:
     now_bdt = datetime.now(BDT)
-    today_str = now_bdt.strftime("%Y-%m-%d")
+    cycle_date, win_start_ts, win_end_ts = get_sync_cycle_window(now_bdt)
     now_ts = int(time.time())
 
     espn_items = _get_espn_events(force_refresh=True)
@@ -986,7 +998,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
                         fmt = detect_match_format(info.get("matchFormat", ""), series, desc)
                         state_txt = info.get("state", "Preview")
                         status_txt = info.get("status", "Scheduled")
-                        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
+                        if not _is_relevant_in_window(start_ts, fmt, state_txt, status_txt, win_start_ts, win_end_ts, now_ts):
                             continue
                         t1 = info.get("team1", {}).get("teamSName") or info.get("team1", {}).get("teamName", "Team A")
                         t2 = info.get("team2", {}).get("teamSName") or info.get("team2", {}).get("teamName", "Team B")
@@ -1009,6 +1021,8 @@ def fetch_todays_matches() -> tuple[list, dict]:
                         if _is_placeholder_utc_midnight(start_ts) and espn_match and espn_match.get("start_ts") and not _is_placeholder_utc_midnight(espn_match["start_ts"]):
                             start_ts = espn_match["start_ts"]
                         start_ts = _resolve_exact_start_ts(start_ts, t1_full, t2_full, opening_events)
+                        if not _is_relevant_in_window(start_ts, fmt, state_txt, status_txt, win_start_ts, win_end_ts, now_ts):
+                            continue
 
                         pk = _pair_key(t1_full, t2_full, fmt)
                         date_key = pk + (datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT).strftime("%Y-%m-%d"),)
@@ -1040,12 +1054,12 @@ def fetch_todays_matches() -> tuple[list, dict]:
         fmt = ev.get("format", "T20")
         state_txt, status_txt = ev.get("state", "Preview"), ev.get("status", "Scheduled")
 
-        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
+        if not _is_relevant_in_window(start_ts, fmt, state_txt, status_txt, win_start_ts, win_end_ts, now_ts):
             continue
         if not is_allowed_tier1_match(series, desc, "", status_txt, t1_full, t2_full):
             continue
         start_ts = _resolve_exact_start_ts(start_ts, t1_full, t2_full, opening_events)
-        if not _is_relevant_today(start_ts, fmt, state_txt, status_txt, today_str, now_ts):
+        if not _is_relevant_in_window(start_ts, fmt, state_txt, status_txt, win_start_ts, win_end_ts, now_ts):
             continue
 
         pk = _pair_key(t1_full, t2_full, fmt)
@@ -1070,7 +1084,7 @@ def fetch_todays_matches() -> tuple[list, dict]:
         "cricapi": bool(espn_ok),
         "backup": bool(cricbuzz_ok)
     }
-    print(f"[Hybrid Schedule] Found {len(todays_list)} matches (Cricbuzz={cricbuzz_ok}, ESPN={espn_ok}).")
+    print(f"[Hybrid Schedule • {cycle_date}] Found {len(todays_list)} matches in 26h window (Cricbuzz={cricbuzz_ok}, ESPN={espn_ok}).")
     return todays_list, health
 
 
