@@ -8,7 +8,7 @@ from config import LOCAL_TZ, STATE_FILE
 from data_fetchers import (
     fetch_todays_matches, fetch_match_center,
     fetch_weather_dew, fetch_market_odds, _pair_key,
-    is_allowed_tier1_match
+    is_allowed_tier1_match, get_sync_cycle_window
 )
 from ai_analyst import analyze_match_with_ai
 from sniper_engine import (
@@ -35,7 +35,7 @@ def load_state() -> dict:
             with open(STATE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, dict) and "matches" in data:
-                    data.setdefault("morning_synced_date", "")
+                    data.setdefault("evening_synced_date", "")
                     ledger = data.setdefault("ledger", {})
                     for k, v in default_ledger.items():
                         ledger.setdefault(k, v)
@@ -44,7 +44,7 @@ def load_state() -> dict:
             pass
     return {
         "daily_synced_date": "",
-        "morning_synced_date": "",
+        "evening_synced_date": "",
         "matches": [],
         "history": {},
         "ledger": default_ledger
@@ -152,18 +152,6 @@ def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
     if m.get("chase_sent") and not m.get("post_match_sent") and inn_cnt == 2 and last_ov < 12.0 and elapsed < 240:
         return True
     return False
-
-
-def _format_morning_added_alert(today_str: str, added: list) -> str:
-    lines = [f"🆕 SCHEDULE BACKUP SYNC • {today_str}", ""]
-    for idx, m in enumerate(added, 1):
-        lines.append(f"{idx}. {m['t1_full']} vs {m['t2_full']} ({m['format']} • {m['category']})")
-        lines.append(f"🏆 {m['series']}")
-        lines.append(f"🏟 {m['venue']}")
-        lines.append(f"⏰ Pre-Toss: {m['pre_toss_bdt']} | Toss: {m['toss_bdt']} | Match: {m['start_bdt']} BDT")
-        lines.append("")
-    lines.append("✅ 00:00 UTC সিঙ্কের পর আজকের মিস হওয়া Tier-1 ম্যাচ শিডিউলে যুক্ত হয়েছে।")
-    return "\n".join(lines)
 
 
 def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> bool:
@@ -461,6 +449,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
 def run():
     now_bdt = datetime.now(BDT)
     today_str = now_bdt.strftime("%Y-%m-%d")
+    cycle_date, cycle_start_ts, _ = get_sync_cycle_window(now_bdt)
     now_ts = int(time.time())
     state = load_state()
     state_changed = False
@@ -479,12 +468,12 @@ def run():
         cleaned_matches.append(m)
     state["matches"] = cleaned_matches
 
-    # ==================== 1. DAILY MIDNIGHT SYNC (DATE-AWARE & DUPLICATE-FREE) ====================
-    if state.get("daily_synced_date") != today_str:
-        prev_date = state.get("daily_synced_date")
+    # ==================== 1. MORNING MAIN SYNC (6:10 AM BDT • 26H WINDOW) ====================
+    last_synced = state.get("daily_synced_date") or ""
+    if (not last_synced) or (cycle_date > last_synced):
         prev_matches = state.get("matches", [])
-        if prev_date and prev_matches:
-            state.setdefault("history", {})[prev_date] = prev_matches
+        if last_synced and prev_matches:
+            state.setdefault("history", {})[last_synced] = prev_matches
             keys = sorted(state["history"].keys())
             if len(keys) > 30:
                 for old_k in keys[:-30]:
@@ -496,13 +485,17 @@ def run():
             if old_m.get("post_match_sent"):
                 continue
             fmt_old = old_m.get("format", "T20")
-            if 0 <= (now_ts - old_m.get("start_ts", 0)) <= _carry_over_limit_seconds(fmt_old):
+            old_start = int(old_m.get("start_ts", 0))
+            is_ongoing = (0 <= (now_ts - old_start) <= _carry_over_limit_seconds(fmt_old))
+            is_upcoming_next = (0 < (old_start - now_ts) <= 108000)
+            if is_ongoing or is_upcoming_next:
                 sig = _match_sig(old_m)
                 if sig in seen_carry_sigs:
                     continue
                 seen_carry_sigs.add(sig)
-                old_m["live_badge"] = "LIVE"
-                if now_ts >= (old_m.get("start_ts", 0) + 1800):
+                if now_ts >= int(old_m.get("toss_ts", old_start)):
+                    old_m["live_badge"] = "LIVE"
+                if now_ts >= (old_start + 1800):
                     old_m["pre_toss_sent"] = True
                     old_m["post_toss_sent"] = True
                     old_m["real_toss_confirmed"] = True
@@ -526,7 +519,8 @@ def run():
         display_matches = []
         for cm in carry_over:
             sig = _match_sig(cm)
-            if cm.get("format") == "TEST" and cm["match_id"] not in display_ids and sig not in display_sigs:
+            show_carry = (cm.get("format") == "TEST") or (int(cm.get("start_ts", 0)) >= (cycle_start_ts - 1800))
+            if show_carry and cm["match_id"] not in display_ids and sig not in display_sigs:
                 display_matches.append(cm)
                 display_ids.add(cm["match_id"])
                 display_sigs.add(sig)
@@ -538,16 +532,16 @@ def run():
                 display_sigs.add(sig)
         display_matches.sort(key=lambda x: x["start_ts"])
 
-        state["daily_synced_date"] = today_str
-        state["morning_synced_date"] = ""
+        state["daily_synced_date"] = cycle_date
+        state["evening_synced_date"] = ""
         state["matches"] = merged_matches
-        radar_msg = format_midnight_radar(today_str, display_matches, health)
+        radar_msg = format_midnight_radar(cycle_date, display_matches, health)
         send_telegram(radar_msg)
         state_changed = True
-        print(f"[Daily Sync] Displayed {len(display_matches)} today matches ({len(carry_over)} carry-over).")
+        print(f"[Morning Sync • {cycle_date}] Displayed {len(display_matches)} matches ({len(carry_over)} carry-over).")
 
-    # ==================== 1B. 6:00 AM BDT (00:00 UTC) BACKUP SYNC ====================
-    elif now_bdt.hour >= 6 and state.get("morning_synced_date") != today_str:
+    # ==================== 1B. SILENT EVENING BACKUP SYNC (6:30 PM BDT) ====================
+    elif ((now_bdt.hour > 18) or (now_bdt.hour == 18 and now_bdt.minute >= 30)) and state.get("evening_synced_date") != cycle_date:
         fresh_matches, _ = fetch_todays_matches()
         existing_matches = state.get("matches", [])
         seen_ids = {m["match_id"] for m in existing_matches}
@@ -562,14 +556,14 @@ def run():
                 seen_ids.add(fm["match_id"])
                 seen_sigs.add(sig)
 
-        state["morning_synced_date"] = today_str
+        state["evening_synced_date"] = cycle_date
         if added:
             existing_matches.sort(key=lambda x: x["start_ts"])
             state["matches"] = existing_matches
-            send_telegram(_format_morning_added_alert(today_str, added))
-            print(f"[Backup Sync] Added {len(added)} missed Tier-1 match(es).")
+            names = ", ".join(f"{x['t1']} vs {x['t2']} ({x['start_bdt']})" for x in added)
+            print(f"[Silent Evening Backup] Added {len(added)} match(es): {names}")
         else:
-            print("[Backup Sync] All Tier-1 matches already synced.")
+            print("[Silent Evening Backup] All matches in 26h window already synced.")
         state_changed = True
 
     # ==================== 2. ZERO-CREDIT LOCAL GATE ====================
