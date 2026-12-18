@@ -221,7 +221,7 @@
       "sniper_odds": null,
       "sniper_prob": 54.9,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797576928,
+      "last_poll_ts": 1797577832,
       "last_inn_count": 1,
       "last_overs": 23.3,
       "pre_toss_fav": "SLW",
@@ -263,7 +263,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 18, 08:15 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -281,7 +281,11 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "MLS",
+      "pre_toss_prob": 54.1,
+      "toss_lab_pick": "MLS",
+      "toss_lab_tier": "LEAGUE"
     },
     {
       "match_id": "175473",
