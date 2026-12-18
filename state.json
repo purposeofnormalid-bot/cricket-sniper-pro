@@ -221,7 +221,7 @@
       "sniper_odds": null,
       "sniper_prob": 54.9,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797596433,
+      "last_poll_ts": 1797597040,
       "last_inn_count": 2,
       "last_overs": 5.4,
       "pre_toss_fav": "SLW",
@@ -4156,5 +4156,5 @@
     "net_units": 0.0
   },
   "morning_synced_date": "",
-  "evening_synced_date": ""
+  "evening_synced_date": "2026-12-18"
 }
