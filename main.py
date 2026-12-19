@@ -10,13 +10,15 @@ from data_fetchers import (
     fetch_weather_dew, fetch_market_odds, _pair_key,
     is_allowed_tier1_match, get_sync_cycle_window
 )
-from ai_analyst import analyze_match_with_ai
+from ai_analyst import analyze_match_with_ai, generate_daily_improvement_brief
 from sniper_engine import (
     devig_odds, evaluate_three_gates, send_telegram,
     format_midnight_radar, format_pre_toss_blueprint,
     format_post_toss_verdict, format_session_alert,
     format_innings_break, format_second_innings_chase,
-    format_test_update, format_post_match_audit
+    format_test_update, format_post_match_audit,
+    ensure_oos_tracker, update_oos_toss_tracker, update_oos_session_tracker,
+    build_daily_audit_data, format_daily_audit_summary, format_ai_improvement_brief
 )
 
 BDT = pytz.timezone(LOCAL_TZ)
@@ -36,19 +38,24 @@ def load_state() -> dict:
                 data = json.load(f)
                 if isinstance(data, dict) and "matches" in data:
                     data.setdefault("evening_synced_date", "")
+                    data.setdefault("recap_sent_date", "")
                     ledger = data.setdefault("ledger", {})
                     for k, v in default_ledger.items():
                         ledger.setdefault(k, v)
+                    ensure_oos_tracker(data)
                     return data
         except Exception:
             pass
-    return {
+    state = {
         "daily_synced_date": "",
         "evening_synced_date": "",
+        "recap_sent_date": "",
         "matches": [],
         "history": {},
         "ledger": default_ledger
     }
+    ensure_oos_tracker(state)
+    return state
 
 
 def save_state(state: dict):
@@ -75,13 +82,13 @@ def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
         shift1 = round(np1 - op1, 1)
         if shift1 >= 2.0:
             return (
-                f"{m['t1']} অডস {o1_open} ➔ {o1_now} (🔥 +{shift1}% Steam — {m['t1']}-এর দিকে বড় টাকা ঢুকছে, ম্যাচ জেতার কনফিডেন্স হাই: {np1}%), "
+                f"{m['t1']} অডস {o1_open} ➔ {o1_now} (🔥 +{shift1}% Steam — {m['t1']}-এর দিকে বড় টাকা ঢুকছে, ম্যাচ জেতার কনফিডেন্স হাই: {np1}%), "
                 f"অন্যদিকে {m['t2']} {o2_open} ➔ {o2_now} ({np2}%, চাপে আছে)।"
             )
         elif shift1 <= -2.0:
             s2 = abs(shift1)
             return (
-                f"{m['t2']} অডস {o2_open} ➔ {o2_now} (🔥 +{s2}% Steam — {m['t2']}-এর দিকে বড় টাকা ঢুকছে, ম্যাচ জেতার কনফিডেন্স হাই: {np2}%), "
+                f"{m['t2']} অডস {o2_open} ➔ {o2_now} (🔥 +{s2}% Steam — {m['t2']}-এর দিকে বড় টাকা ঢুকছে, ম্যাচ জেতার কনফিডেন্স হাই: {np2}%), "
                 f"অন্যদিকে {m['t1']} {o1_open} ➔ {o1_now} ({np1}%, চাপে আছে)।"
             )
         else:
@@ -89,7 +96,7 @@ def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
             fav_p = max(np1, np2)
             return (
                 f"{m['t1']} ({o1_open} ➔ {o1_now}, {np1}%) ও {m['t2']} ({o2_open} ➔ {o2_now}, {np2}%) "
-                f"স্থিতিশীল রয়েছে—মার্কেট অনুযায়ী {fav} ({fav_p}%) এগিয়ে।"
+                f"স্থিতিশীল রয়েছে—মার্কেট অনুযায়ী {fav} ({fav_p}%) এগিয়ে।"
             )
 
     if o1_now and o2_now:
@@ -97,7 +104,7 @@ def build_market_flow_summary(m: dict, curr_odds: dict) -> str:
         fav = m['t1'] if np1 >= np2 else m['t2']
         return f"প্রি-টস Match Odds: {m['t1']} @ {o1_now} ({np1}%) vs {m['t2']} @ {o2_now} ({np2}%) — {fav} ফেভারিট।"
 
-    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
+    return f"{m['t1']} বনাম {m['t2']} লাইভ অডস ফিড পেন্ডিং; টসের পর ম্যানুয়াল/এক্সচেঞ্জ অডস ভেরিফাই হবে।"
 
 
 def _max_window_seconds(fmt: str) -> int:
@@ -150,6 +157,28 @@ def _should_skip_poll_cooldown(m: dict, now_ts: int) -> bool:
     if m.get("innings_sent") and not m.get("chase_sent") and inn_cnt == 2 and 0.1 <= last_ov < 2.5 and elapsed < 180:
         return True
     if m.get("chase_sent") and not m.get("post_match_sent") and inn_cnt == 2 and last_ov < 12.0 and elapsed < 240:
+        return True
+    return False
+
+
+def _send_daily_two_part_recap(state: dict, recap_date: str) -> bool:
+    matches = state.get("matches", [])
+    oos = ensure_oos_tracker(state)
+    for m in matches:
+        update_oos_toss_tracker(state, m)
+        update_oos_session_tracker(state, m)
+
+    audit = build_daily_audit_data(recap_date, matches)
+    brief = generate_daily_improvement_brief(recap_date, audit, oos)
+
+    msg_summary = format_daily_audit_summary(audit, oos, executive_note=brief.get("executive_note", ""))
+    ok1 = send_telegram(msg_summary)
+    if ok1:
+        time.sleep(1.5)
+        msg_brief = format_ai_improvement_brief(recap_date, brief, oos)
+        send_telegram(msg_brief)
+        state["recap_sent_date"] = recap_date
+        print(f"[Daily Recap • {recap_date}] Sent 2-part Audit Summary + AI Improvement Brief.")
         return True
     return False
 
@@ -247,6 +276,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 m["post_match_sent"] = True
                 m["post_toss_sent"] = True
                 m["real_toss_confirmed"] = True
+                update_oos_session_tracker(state, m)
                 changed = True
         return changed
 
@@ -299,6 +329,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
         if send_telegram(msg):
             m["post_toss_sent"] = True
             m["real_toss_confirmed"] = True
+            m["sniper_tier"] = gate.get("tier", "DROP")
             m["sniper_fired"] = gate["fired"]
             m["sniper_pick"] = gate["pick"]
             m["sniper_odds"] = gate["decimal_odds"]
@@ -308,6 +339,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 state["ledger"]["fired"] += 1
             elif gate.get("tier") == "DROP":
                 state["ledger"]["dropped"] += 1
+            update_oos_toss_tracker(state, m)
             changed = True
 
     # Branch A: TEST MATCH ROUTER
@@ -372,12 +404,14 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                     m["innings_sent"] = True
                     if break_up["new_fire"]:
                         m["sniper_fired"] = True
+                        m["sniper_tier"] = "A+"
                         m["sniper_pick"] = break_up["pick"]
                         m["sniper_odds"] = break_up["odds"]
                         m["sniper_prob"] = break_up["prob"]
                         m["sniper_units"] = break_up["units"]
                         state["ledger"]["fired"] += 1
                         state["ledger"]["dropped"] = max(0, state["ledger"]["dropped"] - 1)
+                    update_oos_session_tracker(state, m)
                     changed = True
 
         if m.get("innings_sent") and not m.get("chase_sent") and len(innings) == 2:
@@ -423,12 +457,14 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 m["innings_sent"] = True
                 if break_up["new_fire"]:
                     m["sniper_fired"] = True
+                    m["sniper_tier"] = "A+"
                     m["sniper_pick"] = break_up["pick"]
                     m["sniper_odds"] = break_up["odds"]
                     m["sniper_prob"] = break_up["prob"]
                     m["sniper_units"] = break_up["units"]
                     state["ledger"]["fired"] += 1
                     state["ledger"]["dropped"] = max(0, state["ledger"]["dropped"] - 1)
+                update_oos_session_tracker(state, m)
                 changed = True
 
     if m.get("innings_sent") and not m.get("chase_sent") and len(innings) == 2:
@@ -468,8 +504,16 @@ def run():
         cleaned_matches.append(m)
     state["matches"] = cleaned_matches
 
-    # ==================== 1. MORNING MAIN SYNC (6:10 AM BDT • 26H WINDOW) ====================
+    # ==================== 0. 5:55 AM BDT DAILY 2-PART AUDIT + AI BRIEF ====================
     last_synced = state.get("daily_synced_date") or ""
+    is_recap_window = (now_bdt.hour == 5 and now_bdt.minute >= 50) or (now_bdt.hour == 6 and now_bdt.minute < 10)
+    if last_synced and state.get("recap_sent_date") != last_synced and (is_recap_window or cycle_date > last_synced):
+        if _send_daily_two_part_recap(state, last_synced):
+            state_changed = True
+            if cycle_date > last_synced:
+                time.sleep(2.0)
+
+    # ==================== 1. MORNING MAIN SYNC (6:10 AM BDT • 26H WINDOW) ====================
     if (not last_synced) or (cycle_date > last_synced):
         prev_matches = state.get("matches", [])
         if last_synced and prev_matches:
