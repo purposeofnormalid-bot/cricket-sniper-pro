@@ -105,9 +105,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797677433,
+      "last_poll_ts": 1797677729,
       "last_inn_count": 2,
-      "last_overs": 6.5,
+      "last_overs": 8.0,
       "pre_toss_fav": "SYT",
       "pre_toss_prob": 53.0,
       "toss_lab_pick": "SYS",
@@ -205,7 +205,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 19, 12:00 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -223,7 +223,11 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "RSAW",
+      "pre_toss_prob": 53.0,
+      "toss_lab_pick": "SKIP",
+      "toss_lab_tier": "SKIP"
     }
   ],
   "history": {
