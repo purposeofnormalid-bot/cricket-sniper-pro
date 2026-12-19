@@ -6,7 +6,9 @@ import requests
 from config import GEMINI_API_KEY, MIN_MODEL_PROB, MIN_VALUE_EDGE
 
 _DISCOVERED_MODELS_CACHE = None
-_FOREIGN_SCRIPT_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\u0900-\u097F]+")
+_FOREIGN_SCRIPT_RE = re.compile(
+    r"[\u0400-\u04FF\u0370-\u03FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\u0900-\u097F\u4E00-\u9FFF]+"
+)
 
 
 def _clean_bn_text(text: str) -> str:
@@ -33,7 +35,7 @@ def _extract_json_block(text: str) -> dict:
         try:
             obj, _ = decoder.raw_decode(cleaned, m.start())
             if isinstance(obj, dict):
-                if "favored_team" in obj:
+                if "favored_team" in obj or "executive_note" in obj:
                     return obj
                 if len(obj) > len(best_obj):
                     best_obj = obj
@@ -232,6 +234,7 @@ def compute_pre_toss_math(match: dict, weather: dict) -> dict:
     is_one_sided = bool((fav_odds and fav_odds <= 1.55) or base_prob >= 62.0)
 
     min_target_odds = round(1.07 / max(0.20, (fav_proj / 100.0)), 2)
+    min_b_plus_odds = round(1.035 / max(0.20, (fav_proj / 100.0)), 2)
     dip_target_odds = round(max(1.38, (1.06 / max(0.20, (base_prob / 100.0)))), 2)
 
     return {
@@ -254,6 +257,7 @@ def compute_pre_toss_math(match: dict, weather: dict) -> dict:
         "is_heavy_fav": is_heavy_fav,
         "is_one_sided": is_one_sided,
         "min_target_odds": min_target_odds,
+        "min_b_plus_odds": min_b_plus_odds,
         "dip_target_odds": dip_target_odds
     }
 
@@ -262,6 +266,7 @@ def _build_synced_triggers(fav: str, dog: str, mm: dict, fmt: str) -> tuple[str,
     toss_pref = mm["toss_pref"]
     trap_call = mm["trap_call"]
     min_odds = mm["min_target_odds"]
+    b_odds = mm["min_b_plus_odds"]
     dip_odds = mm["dip_target_odds"]
 
     if fmt == "TEST":
@@ -272,17 +277,17 @@ def _build_synced_triggers(fav: str, dog: str, mm: dict, fmt: str) -> tuple[str,
     if mm["is_heavy_fav"]:
         fire = (
             f"{fav} হেভি ফেভারিট ({mm['base_prob']}%)—প্রি-ম্যাচ অডসে ভ্যালু কম। "
-            f"যদি {fav} টস জিতে {toss_pref} নেয় + Match Odds {min_odds}+ থাকে ➔ A+ SNIPER; "
+            f"যদি {fav} টস জিতে {toss_pref} নেয় + Match Odds {b_odds}+ (B+) বা {min_odds}+ (A+) থাকে ➔ SNIPER ON; "
             f"নইলে লাইভ ম্যাচে শুরুতে উইকেট পড়ে অডস {dip_odds}+ এ উঠলে Dip-Entry।"
         )
     else:
         fire = (
-            f"যদি {fav} টস জিতে {toss_pref} নেয় (অথবা {dog} {trap_call} নেয়) + "
-            f"XI ফুল স্ট্রেংথ + Match Odds {min_odds}+ (EV +7%) থাকে ➔ {fav} A+ SNIPER ON।"
+            f"যদি {fav} টস জিতে {toss_pref} নেয় (অথবা {dog} {trap_call} নেয়) + XI ফুল স্ট্রেংথ + "
+            f"Match Odds {b_odds}+ (B+ 0.5u) বা {min_odds}+ (A+ 1.0u) থাকে ➔ {fav} SNIPER ON।"
         )
 
     if mm["high_bias"]:
-        drop = f"যদি {dog} টস জিতে {toss_pref} নেয় (হাই-বায়াস পিচ) অথবা অডস {min_odds}-এর নিচে নামে ➔ HARD DROP।"
+        drop = f"যদি {dog} টস জিতে {toss_pref} নেয় (হাই-বায়াস পিচ) অথবা অডস {b_odds}-এর নিচে নামে ➔ HARD DROP।"
     else:
         drop = f"যদি {dog} টস জিতে {toss_pref} নেয় এবং মার্কেটে বাড়তি অডস (EV +9%) না পাওয়া যায়, বা বড় XI শক থাকে ➔ DROP।"
     return fire, drop
@@ -414,7 +419,7 @@ def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage
     prompt = f"""
 You are an elite quantitative cricket betting analyst writing for a sharp Bangladeshi bettor.
 Return ONLY valid JSON matching the schema below.
-Write strictly in Bengali and English ONLY (NEVER use Urdu, Arabic, or Hindi characters). Use English cricket terms: Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Match Odds, Steam, Drift. NEVER write awkward Bengali translations like "বাজার প্রোটেকশন" — use "মার্কেট অডস" or "অডস ফ্লো". Do NOT use double quotes inside Bengali text.
+Write strictly in Bengali and English ONLY (NEVER use Urdu, Arabic, Hindi, Russian/Cyrillic, or Chinese characters). Use English cricket terms: Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Match Odds, Steam, Drift. NEVER write awkward Bengali translations like "বাজার প্রোটেকশন" — use "মার্কেট অডস" or "অডস ফ্লো". Do NOT use double quotes inside Bengali text.
 
 FORMAT RULE:
 - {format_rules}
@@ -533,3 +538,110 @@ RETURN EXACT JSON SCHEMA:
     result["trigger_fire"], result["trigger_drop"] = _build_synced_triggers(fav_final, dog_final, mm, fmt)
     result["math_meta"] = mm
     return result
+
+
+def generate_daily_improvement_brief(cycle_date: str, audit: dict, oos: dict) -> dict:
+    """ভোর ৫:৫৫ AM ডেইলি সামারির জন্য এক্সিকিউটিভ নোট ও আলাদা AI ইম্প্রুভমেন্ট ব্রিফ জেনারেট করে।"""
+    rem = max(0, int(oos.get("target", 30)) - int(oos.get("played_total", 0)))
+    fallback = {
+        "ai_ok": False,
+        "executive_note": (
+            f"আজকের সাইকেলে Played Toss Lab {audit['played_h']}/{audit['played_t']}, "
+            f"Direct Session Bet {audit['sbet_h']}/{audit['sbet_t']} এবং Sniper {audit['sniper_w']}W-{audit['sniper_l']}L রেকর্ড করেছে।"
+        ),
+        "toss_improvement": (
+            f"আজ Toss Lab Played {audit['played_h']}/{audit['played_t']} এবং SKIP ফিল্টার {audit['skip_saved']}টি লস বাঁচিয়েছে। "
+            f"আরও {rem}টি ফ্রেশ ম্যাচ জমলে প্রতিটি স্টার ক্যাটাগরির আসল অ্যাকুরেসি রিভিউ করা হবে।"
+        ),
+        "match_sniper_improvement": (
+            f"মোট {audit['sniper_fired']}টি অটো স্নাইপার ফায়ার ও {audit['manual_cnt']}টি ম্যানুয়াল চেক এসেছে; "
+            f"লাইভ অডস ফিড {audit['no_odds_cnt']}টি ম্যাচে পেন্ডিং থাকায় ম্যানুয়াল টার্গেট চেক গুরুত্বপূর্ণ ছিল।"
+        ),
+        "session_bet_improvement": (
+            f"১ম ইনিংস Direct Bet UNDER/OVER রেকর্ড {audit['sbet_h']}/{audit['sbet_t']} এবং "
+            f"Pre-Toss Fair Line গড় এরর ±{audit['avg_err']} রান—বড় এরর থাকা ভেন্যুগুলো 30-Match রিভিউতে টিউন করা যাবে।"
+        ),
+        "code_api_diagnostic": (
+            f"API Telemetry: {audit['no_odds_cnt']} ম্যাচে অডস পেন্ডিং ও {audit['no_xi_cnt']} ম্যাচে টসের সময় Playing XI দেরিতে এসেছে।"
+        ),
+        "verdict": f"কোনো রুল এখনই বদলাবে না—আরও {rem}টি ফ্রেশ ম্যাচ পূর্ণ হলে ৩০-ম্যাচের মাস্টার কোড রিভিউ করা হবে।"
+    }
+
+    if audit.get("total_matches", 0) == 0:
+        fallback["executive_note"] = "আজ কোনো Tier-1 ম্যাচ না থাকায় জিরো-ক্রেডিট গেট পুরো দিন ক্রেডিট সেভ করেছে।"
+        return fallback
+
+    compact_payload = {
+        "cycle_date": cycle_date,
+        "today": {
+            "total_matches": audit["total_matches"],
+            "intl_cnt": audit["intl_cnt"],
+            "league_cnt": audit["league_cnt"],
+            "toss_played": f"{audit['played_h']}/{audit['played_t']}",
+            "toss_watch": f"{audit['watch_h']}/{audit['watch_t']}",
+            "skip_saved": audit["skip_saved"],
+            "skip_would_hit": audit["skip_would"],
+            "toss_rows": audit["toss_rows"],
+            "match_fav": f"{audit['fav_h']}/{audit['fav_t']}",
+            "sniper_fired": audit["sniper_fired"],
+            "sniper_record": f"{audit['sniper_w']}W-{audit['sniper_l']}L ({audit['day_net_u']:+.2f}u)",
+            "manual_checks": audit["manual_cnt"],
+            "dropped": audit["drop_cnt"],
+            "session_bets": f"{audit['sbet_h']}/{audit['sbet_t']}",
+            "fair_band": f"{audit['fair_in_band']}/{audit['fair_total']} (avg err ±{audit['avg_err']})",
+            "session_rows": audit["session_rows"],
+            "chase_read": f"{audit['chase_h']}/{audit['chase_t']}",
+            "no_odds_matches": audit["no_odds_cnt"],
+            "no_xi_at_toss": audit["no_xi_cnt"]
+        },
+        "oos_30_progress": {
+            "played": f"{oos.get('played_hits', 0)}/{oos.get('played_total', 0)} (target {oos.get('target', 30)})",
+            "a_plus": f"{oos.get('a_plus_hits', 0)}/{oos.get('a_plus_total', 0)}",
+            "watch": f"{oos.get('watch_hits', 0)}/{oos.get('watch_total', 0)}",
+            "skip_saved": oos.get("skip_saved", 0),
+            "session_bets": f"{oos.get('session_bet_hits', 0)}/{oos.get('session_bet_total', 0)}",
+            "by_cat": oos.get("by_cat", {})
+        }
+    }
+
+    prompt = f"""
+You are a strict, objective quantitative cricket systems auditor reviewing one day's bot telemetry for a 30-match Out-of-Sample experiment.
+Return ONLY valid JSON matching the exact schema below.
+Rules:
+- Write strictly in clean Bengali + English cricket terms ONLY (NO Hindi, Arabic, Urdu, Russian/Cyrillic, or Chinese).
+- Do NOT use double quotes inside Bengali strings.
+- Be honest and critical: NEVER flatter, NEVER recommend changing thresholds immediately based on 1 day of data—frame every improvement as a [30-Match Review Log] observation to verify after {rem} more matches.
+- Reference actual match names, venues, dew/swing, or session score errors from the JSON data below.
+
+TELEMETRY DATA:
+{json.dumps(compact_payload, ensure_ascii=False)}
+
+RETURN EXACT JSON SCHEMA:
+{{
+  "executive_note": "1-2 sharp Bengali sentences summarizing today's overall performance (Toss Lab, Sniper, Session Bet UNDER/OVER).",
+  "toss_improvement": "1-2 sharp Bengali sentences diagnosing Toss Lab hits/misses/skips and what pattern to watch for the 30-match review.",
+  "match_sniper_improvement": "1-2 sharp Bengali sentences diagnosing Match Winner, Sniper EV/Manual checks, and odds coverage.",
+  "session_bet_improvement": "1-2 sharp Bengali sentences diagnosing 1st Innings Bet UNDER/OVER calls, pitch par score gaps, and batting/chase reads.",
+  "code_api_diagnostic": "1-2 sharp Bengali sentences on API telemetry (missing live odds, delayed Playing XI, or venue par tuning notes).",
+  "verdict": "1 concise Bengali sentence advising tomorrow's stance while keeping rules locked until 30 fresh matches finish."
+}}
+""".strip()
+
+    parsed, info = _call_gemini_rest(prompt)
+    if not parsed:
+        g_parsed, g_info = _call_groq_backup(prompt)
+        if g_parsed:
+            parsed, info = g_parsed, g_info
+        else:
+            print(f"[Daily Brief Fallback] Gemini: {info} | Groq: {g_info}")
+            return fallback
+
+    res = dict(fallback)
+    res["ai_ok"] = True
+    for key in ["executive_note", "toss_improvement", "match_sniper_improvement", "session_bet_improvement", "code_api_diagnostic", "verdict"]:
+        val = parsed.get(key)
+        if isinstance(val, str) and len(val.strip()) > 5:
+            cleaned = _clean_bn_text(val)
+            if cleaned:
+                res[key] = cleaned
+    return res
