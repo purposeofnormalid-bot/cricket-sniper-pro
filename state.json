@@ -221,9 +221,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797698319,
+      "last_poll_ts": 1797699036,
       "last_inn_count": 2,
-      "last_overs": 8.3,
+      "last_overs": 11.3,
       "pre_toss_fav": "RSAW",
       "pre_toss_prob": 53.0,
       "toss_lab_pick": "SKIP",
@@ -4390,5 +4390,26 @@
     "net_units": 0.0
   },
   "morning_synced_date": "",
-  "evening_synced_date": "2026-12-19"
+  "evening_synced_date": "2026-12-19",
+  "recap_sent_date": "",
+  "oos_tracker": {
+    "target": 30,
+    "played_hits": 0,
+    "played_total": 0,
+    "intl_hits": 0,
+    "intl_total": 0,
+    "league_hits": 0,
+    "league_total": 0,
+    "a_plus_hits": 0,
+    "a_plus_total": 0,
+    "watch_hits": 0,
+    "watch_total": 0,
+    "skip_saved": 0,
+    "skip_would_hit": 0,
+    "session_bet_hits": 0,
+    "session_bet_total": 0,
+    "by_cat": {},
+    "counted_toss_ids": [],
+    "counted_session_ids": []
+  }
 }
