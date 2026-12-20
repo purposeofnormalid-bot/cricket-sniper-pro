@@ -307,7 +307,7 @@
       "sniper_odds": null,
       "sniper_prob": 61.8,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797785781,
+      "last_poll_ts": 1797785908,
       "last_inn_count": 1,
       "last_overs": 20.0,
       "pre_toss_fav": "ADKR",
@@ -341,9 +341,9 @@
           "adap_par": 168
         }
       ],
-      "inn1_actual_runs": 141,
+      "inn1_actual_runs": 144,
       "inn1_actual_wkts": 4,
-      "inn1_actual_overs": 19.3
+      "inn1_actual_overs": 20.0
     },
     {
       "match_id": "179465",
