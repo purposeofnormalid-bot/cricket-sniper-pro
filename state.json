@@ -99,7 +99,7 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -112,9 +112,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.1,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797742528,
+      "last_poll_ts": 1797743127,
       "last_inn_count": 1,
-      "last_overs": 5.1,
+      "last_overs": 7.5,
       "pre_toss_fav": "SLW",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -134,7 +134,18 @@
       "pre_session_fair": 239,
       "pre_session_under": 249,
       "pre_session_over": 229,
-      "sniper_tier": "DROP"
+      "sniper_tier": "DROP",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS POWERPLAY (10 OV)",
+          "overs": 7.5,
+          "call": "OVER",
+          "line": 240.5,
+          "conf": 78.0,
+          "proj_mid": 314,
+          "adap_par": 239
+        }
+      ]
     },
     {
       "match_id": "167471",
