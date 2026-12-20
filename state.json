@@ -389,7 +389,7 @@
       "real_toss_confirmed": true,
       "session_sent": true,
       "mid_session_sent": true,
-      "innings_sent": false,
+      "innings_sent": true,
       "chase_sent": false,
       "post_match_sent": false,
       "test_innings_notified": 0,
@@ -400,9 +400,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797800730,
+      "last_poll_ts": 1797801033,
       "last_inn_count": 1,
-      "last_overs": 46.3,
+      "last_overs": 46.5,
       "pre_toss_fav": "WIW",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -442,7 +442,10 @@
           "proj_mid": 206,
           "adap_par": 239
         }
-      ]
+      ],
+      "inn1_actual_runs": 209,
+      "inn1_actual_wkts": 10,
+      "inn1_actual_overs": 46.5
     },
     {
       "match_id": "espn_1539525",
@@ -4924,8 +4927,8 @@
     "watch_total": 0,
     "skip_saved": 0,
     "skip_would_hit": 1,
-    "session_bet_hits": 2,
-    "session_bet_total": 3,
+    "session_bet_hits": 3,
+    "session_bet_total": 4,
     "by_cat": {
       "INTL_C3": [
         1,
@@ -4952,7 +4955,8 @@
     ],
     "counted_session_ids": [
       "178490",
-      "175480"
+      "175480",
+      "179465"
     ]
   }
 }
