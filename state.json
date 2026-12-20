@@ -400,9 +400,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797802838,
-      "last_inn_count": 1,
-      "last_overs": 46.5,
+      "last_poll_ts": 1797803147,
+      "last_inn_count": 2,
+      "last_overs": 1.3,
       "pre_toss_fav": "WIW",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -482,8 +482,8 @@
       "status": "Scheduled",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -493,11 +493,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "NZ-W",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797802838,
+      "last_poll_ts": 1797803147,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "NZ-W",
@@ -510,7 +510,16 @@
       "toss_lab_pick": "SKIP",
       "toss_lab_cat": "INTL_C5_SKIP",
       "toss_lab_stars": "⛔ SKIP (Low-Swg & Dew<8°C)",
-      "toss_lab_tier": "SKIP"
+      "toss_lab_tier": "SKIP",
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "actual_toss_winner": "New Zealand Women",
+      "actual_toss_decision": "BOWL",
+      "toss_lab_outcome": "SKIP_SAVED",
+      "pre_session_fair": 144,
+      "pre_session_under": 151,
+      "pre_session_over": 137,
+      "sniper_tier": "MANUAL"
     }
   ],
   "history": {
@@ -4925,7 +4934,7 @@
     "a_plus_total": 1,
     "watch_hits": 0,
     "watch_total": 0,
-    "skip_saved": 0,
+    "skip_saved": 1,
     "skip_would_hit": 1,
     "session_bet_hits": 3,
     "session_bet_total": 4,
@@ -4944,14 +4953,15 @@
       ],
       "INTL_C5_SKIP": [
         1,
-        1
+        2
       ]
     },
     "counted_toss_ids": [
       "178490",
       "167471",
       "175480",
-      "179465"
+      "179465",
+      "espn_1539525"
     ],
     "counted_session_ids": [
       "178490",
