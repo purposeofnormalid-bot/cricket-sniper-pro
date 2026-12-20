@@ -387,7 +387,7 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -400,9 +400,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797791438,
+      "last_poll_ts": 1797791728,
       "last_inn_count": 1,
-      "last_overs": 7.0,
+      "last_overs": 8.3,
       "pre_toss_fav": "WIW",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -422,7 +422,18 @@
       "pre_session_fair": 233,
       "pre_session_under": 243,
       "pre_session_over": 223,
-      "sniper_tier": "DROP"
+      "sniper_tier": "DROP",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS POWERPLAY (10 OV)",
+          "overs": 8.3,
+          "call": "SKIP",
+          "line": null,
+          "conf": 0.0,
+          "proj_mid": 246,
+          "adap_par": 233
+        }
+      ]
     },
     {
       "match_id": "espn_1539525",
