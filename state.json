@@ -112,9 +112,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.1,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797752128,
+      "last_poll_ts": 1797752434,
       "last_inn_count": 1,
-      "last_overs": 45.4,
+      "last_overs": 47.0,
       "pre_toss_fav": "SLW",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -191,8 +191,8 @@
       "status": "Match starts at Dec 20, 08:15 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -202,11 +202,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "PRS",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797752128,
+      "last_poll_ts": 1797752434,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "PRS",
@@ -219,7 +219,16 @@
       "toss_lab_pick": "PRS",
       "toss_lab_cat": "LG_C3",
       "toss_lab_stars": "⭐⭐⭐ Split (Low Stake)",
-      "toss_lab_tier": "SPLIT"
+      "toss_lab_tier": "SPLIT",
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "actual_toss_winner": "Perth Scorchers",
+      "actual_toss_decision": "BOWL",
+      "toss_lab_outcome": "HIT",
+      "pre_session_fair": 170,
+      "pre_session_under": 177,
+      "pre_session_over": 163,
+      "sniper_tier": "MANUAL"
     },
     {
       "match_id": "175480",
@@ -4732,12 +4741,12 @@
   "recap_sent_date": "2026-12-19",
   "oos_tracker": {
     "target": 30,
-    "played_hits": 1,
-    "played_total": 1,
+    "played_hits": 2,
+    "played_total": 2,
     "intl_hits": 1,
     "intl_total": 1,
-    "league_hits": 0,
-    "league_total": 0,
+    "league_hits": 1,
+    "league_total": 1,
     "a_plus_hits": 0,
     "a_plus_total": 0,
     "watch_hits": 0,
@@ -4750,10 +4759,15 @@
       "INTL_C3": [
         1,
         1
+      ],
+      "LG_C3": [
+        1,
+        1
       ]
     },
     "counted_toss_ids": [
-      "178490"
+      "178490",
+      "167471"
     ],
     "counted_session_ids": []
   }
