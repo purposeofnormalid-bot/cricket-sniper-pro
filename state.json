@@ -294,7 +294,7 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -307,9 +307,9 @@
       "sniper_odds": null,
       "sniper_prob": 61.8,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797780331,
+      "last_poll_ts": 1797780355,
       "last_inn_count": 1,
-      "last_overs": 3.4,
+      "last_overs": 3.6,
       "pre_toss_fav": "ADKR",
       "pre_toss_prob": 56.9,
       "toss_lab_is_league": true,
@@ -329,7 +329,18 @@
       "pre_session_fair": 168,
       "pre_session_under": 175,
       "pre_session_over": 161,
-      "sniper_tier": "MANUAL"
+      "sniper_tier": "MANUAL",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS POWERPLAY REVIEW",
+          "overs": 3.6,
+          "call": "OVER",
+          "line": 169.5,
+          "conf": 78.0,
+          "proj_mid": 191,
+          "adap_par": 168
+        }
+      ]
     },
     {
       "match_id": "179465",
