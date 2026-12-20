@@ -400,9 +400,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797795041,
+      "last_poll_ts": 1797795525,
       "last_inn_count": 1,
-      "last_overs": 23.0,
+      "last_overs": 25.2,
       "pre_toss_fav": "WIW",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -435,11 +435,11 @@
         },
         {
           "stage": "1ST INNINGS MID-REVIEW (25-30 OV)",
-          "overs": 23.0,
+          "overs": 25.2,
           "call": "UNDER",
           "line": 237.5,
-          "conf": 76.2,
-          "proj_mid": 206,
+          "conf": 78.0,
+          "proj_mid": 199,
           "adap_par": 239
         }
       ]
