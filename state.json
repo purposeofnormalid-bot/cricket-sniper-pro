@@ -42,7 +42,7 @@
       "mid_session_sent": true,
       "innings_sent": true,
       "chase_sent": true,
-      "post_match_sent": false,
+      "post_match_sent": true,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
@@ -51,9 +51,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797812326,
+      "last_poll_ts": 1797813042,
       "last_inn_count": 2,
-      "last_overs": 36.3,
+      "last_overs": 37.4,
       "pre_toss_fav": "WIW",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -97,7 +97,11 @@
       "inn1_actual_runs": 209,
       "inn1_actual_wkts": 10,
       "inn1_actual_overs": 46.5,
-      "chase_fav_team": ""
+      "chase_fav_team": "",
+      "final_status": "Final",
+      "actual_winner": "",
+      "sniper_outcome": "NONE",
+      "sniper_profit": 0.0
     },
     {
       "match_id": "espn_1539525",
@@ -138,7 +142,7 @@
       "real_toss_confirmed": true,
       "session_sent": true,
       "mid_session_sent": false,
-      "innings_sent": false,
+      "innings_sent": true,
       "chase_sent": false,
       "post_match_sent": false,
       "test_innings_notified": 0,
@@ -149,9 +153,9 @@
       "sniper_odds": null,
       "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797812729,
+      "last_poll_ts": 1797813042,
       "last_inn_count": 1,
-      "last_overs": 18.4,
+      "last_overs": 19.4,
       "pre_toss_fav": "NZ-W",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -182,7 +186,10 @@
           "proj_mid": 123,
           "adap_par": 144
         }
-      ]
+      ],
+      "inn1_actual_runs": 90,
+      "inn1_actual_wkts": 4,
+      "inn1_actual_overs": 19.4
     },
     {
       "match_id": "167481",
@@ -5187,8 +5194,8 @@
     "watch_total": 0,
     "skip_saved": 1,
     "skip_would_hit": 1,
-    "session_bet_hits": 3,
-    "session_bet_total": 4,
+    "session_bet_hits": 4,
+    "session_bet_total": 5,
     "by_cat": {
       "INTL_C3": [
         1,
@@ -5217,7 +5224,8 @@
     "counted_session_ids": [
       "178490",
       "175480",
-      "179465"
+      "179465",
+      "espn_1539525"
     ]
   }
 }
