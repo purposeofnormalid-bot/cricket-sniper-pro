@@ -244,7 +244,7 @@
       "real_toss_confirmed": true,
       "session_sent": true,
       "mid_session_sent": false,
-      "innings_sent": false,
+      "innings_sent": true,
       "chase_sent": false,
       "post_match_sent": false,
       "test_innings_notified": 0,
@@ -255,9 +255,9 @@
       "sniper_odds": null,
       "sniper_prob": 52.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797846332,
+      "last_poll_ts": 1797846650,
       "last_inn_count": 1,
-      "last_overs": 18.6,
+      "last_overs": 19.5,
       "pre_toss_fav": "MLS",
       "pre_toss_prob": 54.1,
       "toss_lab_is_league": true,
@@ -288,7 +288,10 @@
           "proj_mid": 163,
           "adap_par": 166
         }
-      ]
+      ],
+      "inn1_actual_runs": 149,
+      "inn1_actual_wkts": 10,
+      "inn1_actual_overs": 19.5
     }
   ],
   "history": {
