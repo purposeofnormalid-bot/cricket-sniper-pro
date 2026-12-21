@@ -240,8 +240,8 @@
       "status": "Match starts at Dec 21, 08:15 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -251,11 +251,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "MLS",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 52.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797838528,
+      "last_poll_ts": 1797838606,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "MLS",
@@ -268,7 +268,16 @@
       "toss_lab_pick": "MLS",
       "toss_lab_cat": "LG_C2",
       "toss_lab_stars": "⭐⭐⭐⭐⭐ A+ Dry-Air DS",
-      "toss_lab_tier": "A+"
+      "toss_lab_tier": "A+",
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "actual_toss_winner": "Brisbane Heat",
+      "actual_toss_decision": "BOWL",
+      "toss_lab_outcome": "MISS",
+      "pre_session_fair": 166,
+      "pre_session_under": 173,
+      "pre_session_over": 159,
+      "sniper_tier": "DROP"
     }
   ],
   "history": {
@@ -5199,7 +5208,7 @@
     "fired": 2,
     "wins": 0,
     "losses": 0,
-    "dropped": 44,
+    "dropped": 45,
     "net_units": 0.0
   },
   "morning_synced_date": "",
@@ -5208,13 +5217,13 @@
   "oos_tracker": {
     "target": 30,
     "played_hits": 2,
-    "played_total": 3,
+    "played_total": 4,
     "intl_hits": 1,
     "intl_total": 1,
     "league_hits": 1,
-    "league_total": 2,
+    "league_total": 3,
     "a_plus_hits": 0,
-    "a_plus_total": 1,
+    "a_plus_total": 2,
     "watch_hits": 0,
     "watch_total": 0,
     "skip_saved": 1,
@@ -5232,7 +5241,7 @@
       ],
       "LG_C2": [
         0,
-        1
+        2
       ],
       "INTL_C5_SKIP": [
         1,
@@ -5244,7 +5253,8 @@
       "167471",
       "175480",
       "179465",
-      "espn_1539525"
+      "espn_1539525",
+      "167481"
     ],
     "counted_session_ids": [
       "178490",
