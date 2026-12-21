@@ -239,7 +239,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 21, 08:15 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -257,7 +257,18 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "MLS",
+      "pre_toss_prob": 54.1,
+      "toss_lab_is_league": true,
+      "toss_lab_dew": 23.3,
+      "toss_lab_swing": 2.1,
+      "toss_lab_raw_pick": "MLS",
+      "toss_lab_is_watch": false,
+      "toss_lab_pick": "MLS",
+      "toss_lab_cat": "LG_C2",
+      "toss_lab_stars": "⭐⭐⭐⭐⭐ A+ Dry-Air DS",
+      "toss_lab_tier": "A+"
     }
   ],
   "history": {
