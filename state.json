@@ -246,7 +246,7 @@
       "mid_session_sent": false,
       "innings_sent": true,
       "chase_sent": true,
-      "post_match_sent": false,
+      "post_match_sent": true,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
@@ -255,9 +255,9 @@
       "sniper_odds": null,
       "sniper_prob": 52.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797852034,
+      "last_poll_ts": 1797852145,
       "last_inn_count": 2,
-      "last_overs": 17.6,
+      "last_overs": 18.1,
       "pre_toss_fav": "MLS",
       "pre_toss_prob": 54.1,
       "toss_lab_is_league": true,
@@ -292,7 +292,11 @@
       "inn1_actual_runs": 149,
       "inn1_actual_wkts": 10,
       "inn1_actual_overs": 19.5,
-      "chase_fav_team": "BH"
+      "chase_fav_team": "BH",
+      "final_status": "Final",
+      "actual_winner": "",
+      "sniper_outcome": "NONE",
+      "sniper_profit": 0.0
     }
   ],
   "history": {
