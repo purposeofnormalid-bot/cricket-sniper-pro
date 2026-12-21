@@ -141,7 +141,7 @@
       "post_toss_sent": true,
       "real_toss_confirmed": true,
       "session_sent": true,
-      "mid_session_sent": false,
+      "mid_session_sent": true,
       "innings_sent": true,
       "chase_sent": false,
       "post_match_sent": false,
@@ -153,9 +153,9 @@
       "sniper_odds": null,
       "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797813329,
+      "last_poll_ts": 1797813633,
       "last_inn_count": 1,
-      "last_overs": 21.4,
+      "last_overs": 23.3,
       "pre_toss_fav": "NZ-W",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -184,6 +184,15 @@
           "line": 142.5,
           "conf": 77.7,
           "proj_mid": 123,
+          "adap_par": 144
+        },
+        {
+          "stage": "1ST INNINGS MID-REVIEW (25-30 OV)",
+          "overs": 23.3,
+          "call": "OVER",
+          "line": 145.5,
+          "conf": 75.4,
+          "proj_mid": 175,
           "adap_par": 144
         }
       ],
