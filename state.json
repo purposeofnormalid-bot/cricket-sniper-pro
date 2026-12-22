@@ -213,7 +213,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 22, 13:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -231,7 +231,18 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "IND",
+      "pre_toss_prob": 53.4,
+      "toss_lab_is_league": false,
+      "toss_lab_dew": 11.3,
+      "toss_lab_swing": 1.5,
+      "toss_lab_raw_pick": "SL",
+      "toss_lab_is_watch": true,
+      "toss_lab_pick": "SL",
+      "toss_lab_cat": "INTL_C4_WATCH",
+      "toss_lab_stars": "⭐⭐ Dry-Need (Watch)",
+      "toss_lab_tier": "WATCH"
     },
     {
       "match_id": "161454",
