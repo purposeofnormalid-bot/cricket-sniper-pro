@@ -51,9 +51,9 @@
       "sniper_odds": null,
       "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797939041,
+      "last_poll_ts": 1797939330,
       "last_inn_count": 2,
-      "last_overs": 16.2,
+      "last_overs": 17.0,
       "pre_toss_fav": "SYS",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": true,
@@ -125,8 +125,8 @@
       "status": "Match starts at Dec 22, 12:00 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -136,11 +136,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "RSAW",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797939041,
+      "last_poll_ts": 1797939330,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "RSAW",
@@ -153,7 +153,16 @@
       "toss_lab_pick": "INDW",
       "toss_lab_cat": "INTL_C4_WATCH",
       "toss_lab_stars": "⭐⭐ Dry-Need (Watch)",
-      "toss_lab_tier": "WATCH"
+      "toss_lab_tier": "WATCH",
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "actual_toss_winner": "India Women",
+      "actual_toss_decision": "BAT",
+      "toss_lab_outcome": "WATCH_HIT",
+      "pre_session_fair": 233,
+      "pre_session_under": 243,
+      "pre_session_over": 223,
+      "sniper_tier": "DROP"
     },
     {
       "match_id": "151646",
@@ -5437,7 +5446,7 @@
     "fired": 2,
     "wins": 0,
     "losses": 0,
-    "dropped": 45,
+    "dropped": 46,
     "net_units": 0.0
   },
   "morning_synced_date": "",
@@ -5453,8 +5462,8 @@
     "league_total": 4,
     "a_plus_hits": 0,
     "a_plus_total": 3,
-    "watch_hits": 0,
-    "watch_total": 0,
+    "watch_hits": 1,
+    "watch_total": 1,
     "skip_saved": 1,
     "skip_would_hit": 1,
     "session_bet_hits": 5,
@@ -5479,6 +5488,10 @@
       "LG_C1": [
         0,
         1
+      ],
+      "INTL_C4_WATCH": [
+        1,
+        1
       ]
     },
     "counted_toss_ids": [
@@ -5488,7 +5501,8 @@
       "179465",
       "espn_1539525",
       "167481",
-      "167490"
+      "167490",
+      "169761"
     ],
     "counted_session_ids": [
       "178490",
