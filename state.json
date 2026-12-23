@@ -138,8 +138,8 @@
       "status": "Match starts at Dec 23, 08:15 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -149,11 +149,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "ADS",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 55.6,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798011332,
+      "last_poll_ts": 1798011567,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "ADS",
@@ -166,7 +166,16 @@
       "toss_lab_pick": "ADS",
       "toss_lab_cat": "LG_C3",
       "toss_lab_stars": "⭐⭐⭐ Split (Low Stake)",
-      "toss_lab_tier": "SPLIT"
+      "toss_lab_tier": "SPLIT",
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "actual_toss_winner": "Adelaide Strikers",
+      "actual_toss_decision": "BOWL",
+      "toss_lab_outcome": "HIT",
+      "pre_session_fair": 174,
+      "pre_session_under": 181,
+      "pre_session_over": 167,
+      "sniper_tier": "MANUAL"
     }
   ],
   "history": {
@@ -5788,12 +5797,12 @@
   "recap_sent_date": "2026-12-22",
   "oos_tracker": {
     "target": 30,
-    "played_hits": 2,
-    "played_total": 5,
+    "played_hits": 3,
+    "played_total": 6,
     "intl_hits": 1,
     "intl_total": 1,
-    "league_hits": 1,
-    "league_total": 4,
+    "league_hits": 2,
+    "league_total": 5,
     "a_plus_hits": 0,
     "a_plus_total": 3,
     "watch_hits": 2,
@@ -5808,8 +5817,8 @@
         1
       ],
       "LG_C3": [
-        1,
-        1
+        2,
+        2
       ],
       "LG_C2": [
         0,
@@ -5838,7 +5847,8 @@
       "167490",
       "169761",
       "151646",
-      "161454"
+      "161454",
+      "167491"
     ],
     "counted_session_ids": [
       "178490",
