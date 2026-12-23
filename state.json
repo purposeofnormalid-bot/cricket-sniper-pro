@@ -140,7 +140,7 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -153,9 +153,9 @@
       "sniper_odds": null,
       "sniper_prob": 55.6,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798014935,
+      "last_poll_ts": 1798015251,
       "last_inn_count": 1,
-      "last_overs": 3.4,
+      "last_overs": 4.5,
       "pre_toss_fav": "ADS",
       "pre_toss_prob": 53.8,
       "toss_lab_is_league": true,
@@ -175,7 +175,18 @@
       "pre_session_fair": 174,
       "pre_session_under": 181,
       "pre_session_over": 167,
-      "sniper_tier": "MANUAL"
+      "sniper_tier": "MANUAL",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS POWERPLAY REVIEW",
+          "overs": 4.5,
+          "call": "UNDER",
+          "line": 172.5,
+          "conf": 78.0,
+          "proj_mid": 118,
+          "adap_par": 174
+        }
+      ]
     }
   ],
   "history": {
