@@ -137,7 +137,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 23, 08:15 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -155,7 +155,18 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "ADS",
+      "pre_toss_prob": 53.8,
+      "toss_lab_is_league": true,
+      "toss_lab_dew": 9.9,
+      "toss_lab_swing": 1.8,
+      "toss_lab_raw_pick": "ADS",
+      "toss_lab_is_watch": false,
+      "toss_lab_pick": "ADS",
+      "toss_lab_cat": "LG_C3",
+      "toss_lab_stars": "⭐⭐⭐ Split (Low Stake)",
+      "toss_lab_tier": "SPLIT"
     }
   ],
   "history": {
