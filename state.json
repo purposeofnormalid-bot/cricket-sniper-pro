@@ -42,7 +42,7 @@
       "mid_session_sent": true,
       "innings_sent": true,
       "chase_sent": true,
-      "post_match_sent": false,
+      "post_match_sent": true,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
@@ -51,9 +51,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1797996928,
+      "last_poll_ts": 1797997535,
       "last_inn_count": 2,
-      "last_overs": 28.6,
+      "last_overs": 30.3,
       "pre_toss_fav": "NZW",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": false,
@@ -97,7 +97,11 @@
       "inn1_actual_runs": 160,
       "inn1_actual_wkts": 9,
       "inn1_actual_overs": 49.1,
-      "chase_fav_team": ""
+      "chase_fav_team": "",
+      "final_status": "Final",
+      "actual_winner": "",
+      "sniper_outcome": "NONE",
+      "sniper_profit": 0.0
     },
     {
       "match_id": "167491",
