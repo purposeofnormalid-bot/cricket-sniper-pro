@@ -135,7 +135,7 @@
       "mid_session_sent": false,
       "innings_sent": true,
       "chase_sent": true,
-      "post_match_sent": false,
+      "post_match_sent": true,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
@@ -144,7 +144,7 @@
       "sniper_odds": null,
       "sniper_prob": 51.9,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798132537,
+      "last_poll_ts": 1798132836,
       "last_inn_count": 2,
       "last_overs": 20.0,
       "pre_toss_fav": "IND",
@@ -181,7 +181,11 @@
       "inn1_actual_runs": 183,
       "inn1_actual_wkts": 7,
       "inn1_actual_overs": 19.1,
-      "chase_fav_team": "IND"
+      "chase_fav_team": "IND",
+      "final_status": "Final",
+      "actual_winner": "",
+      "sniper_outcome": "NONE",
+      "sniper_profit": 0.0
     }
   ],
   "history": {
