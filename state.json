@@ -128,7 +128,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 24, 13:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -146,7 +146,18 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "IND",
+      "pre_toss_prob": 53.4,
+      "toss_lab_is_league": false,
+      "toss_lab_dew": 4.9,
+      "toss_lab_swing": 1.5,
+      "toss_lab_raw_pick": "SL",
+      "toss_lab_is_watch": false,
+      "toss_lab_pick": "SKIP",
+      "toss_lab_cat": "INTL_C5_SKIP",
+      "toss_lab_stars": "⛔ SKIP (Low-Swg & Dew<8°C)",
+      "toss_lab_tier": "SKIP"
     }
   ],
   "history": {
