@@ -129,8 +129,8 @@
       "status": "Match starts at Dec 24, 13:30 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -140,11 +140,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "IND",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 51.9,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798117256,
+      "last_poll_ts": 1798117552,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "IND",
@@ -157,7 +157,16 @@
       "toss_lab_pick": "SKIP",
       "toss_lab_cat": "INTL_C5_SKIP",
       "toss_lab_stars": "⛔ SKIP (Low-Swg & Dew<8°C)",
-      "toss_lab_tier": "SKIP"
+      "toss_lab_tier": "SKIP",
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "actual_toss_winner": "Sri Lanka",
+      "actual_toss_decision": "BOWL",
+      "toss_lab_outcome": "SKIP_WOULD_HIT",
+      "pre_session_fair": 168,
+      "pre_session_under": 175,
+      "pre_session_over": 161,
+      "sniper_tier": "DROP"
     }
   ],
   "history": {
@@ -5968,7 +5977,7 @@
     "fired": 2,
     "wins": 0,
     "losses": 0,
-    "dropped": 47,
+    "dropped": 48,
     "net_units": 0.0
   },
   "morning_synced_date": "",
@@ -5987,7 +5996,7 @@
     "watch_hits": 2,
     "watch_total": 3,
     "skip_saved": 1,
-    "skip_would_hit": 1,
+    "skip_would_hit": 2,
     "session_bet_hits": 9,
     "session_bet_total": 12,
     "by_cat": {
@@ -6004,8 +6013,8 @@
         2
       ],
       "INTL_C5_SKIP": [
-        1,
-        2
+        2,
+        3
       ],
       "LG_C1": [
         0,
@@ -6028,7 +6037,8 @@
       "151646",
       "161454",
       "167491",
-      "167501"
+      "167501",
+      "151657"
     ],
     "counted_session_ids": [
       "178490",
