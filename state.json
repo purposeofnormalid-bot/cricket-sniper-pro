@@ -41,7 +41,7 @@
       "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": true,
-      "chase_sent": false,
+      "chase_sent": true,
       "post_match_sent": false,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
@@ -51,9 +51,9 @@
       "sniper_odds": null,
       "sniper_prob": 56.2,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798108534,
+      "last_poll_ts": 1798108839,
       "last_inn_count": 2,
-      "last_overs": 3.2,
+      "last_overs": 4.1,
       "pre_toss_fav": "MLR",
       "pre_toss_prob": 54.1,
       "toss_lab_is_league": true,
@@ -87,7 +87,8 @@
       ],
       "inn1_actual_runs": 151,
       "inn1_actual_wkts": 8,
-      "inn1_actual_overs": 19.4
+      "inn1_actual_overs": 19.4,
+      "chase_fav_team": "MR"
     },
     {
       "match_id": "151657",
