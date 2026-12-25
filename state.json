@@ -36,8 +36,8 @@
       "status": "Match starts at Dec 25, 23:30 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -47,11 +47,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "AUS",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 49.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798239929,
+      "last_poll_ts": 1798240236,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "league_bucket": "INTL",
@@ -79,7 +79,19 @@
       "multi_rule_picks": {
         "R1_LOCAL": "NZ",
         "R2_SWING": "NZ"
-      }
+      },
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "toss_verified": true,
+      "toss_inferred": false,
+      "actual_toss_winner": "New Zealand",
+      "actual_toss_decision": "BOWL",
+      "multi_rule_outcomes": {
+        "R1_LOCAL": "HIT",
+        "R2_SWING": "HIT"
+      },
+      "toss_lab_outcome": "HIT",
+      "sniper_tier": "DROP"
     }
   ],
   "history": {
@@ -6078,7 +6090,7 @@
     "fired": 2,
     "wins": 0,
     "losses": 0,
-    "dropped": 48,
+    "dropped": 49,
     "net_units": 0.0
   },
   "morning_synced_date": "",
@@ -6086,8 +6098,8 @@
   "recap_sent_date": "2026-12-24",
   "oos_tracker": {
     "target": 30,
-    "played_hits": 3,
-    "played_total": 7,
+    "played_hits": 4,
+    "played_total": 8,
     "intl_hits": 1,
     "intl_total": 1,
     "league_hits": 2,
@@ -6139,7 +6151,8 @@
       "161454",
       "167491",
       "167501",
-      "151657"
+      "151657",
+      "151239"
     ],
     "counted_session_ids": [
       "178490",
@@ -6155,6 +6168,34 @@
       "151657"
     ]
   },
-  "bucket_trackers": {},
-  "team_flip_stats": {}
+  "bucket_trackers": {
+    "INTL": {
+      "target": 20,
+      "verified_matches": 1,
+      "primary_hits": 1,
+      "primary_total": 1,
+      "skip_saved": 0,
+      "skip_would_hit": 0,
+      "rules": {
+        "R1_LOCAL": [
+          1,
+          1
+        ],
+        "R2_SWING": [
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "team_flip_stats": {
+    "AUS": [
+      0,
+      1
+    ],
+    "NZ": [
+      1,
+      1
+    ]
+  }
 }
