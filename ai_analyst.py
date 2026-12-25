@@ -302,6 +302,8 @@ def _build_dynamic_fallback(match: dict, weather: dict, mm: dict, center: dict =
     defend_pct = max(20, 100 - chase_pct)
     dew_tag = weather.get("dew_tag", "Moderate Dew")
     dew_spread = weather.get("dew_spread", 3.5)
+    wind_kmh = float(weather.get("wind_kmh", 0.0) or 0.0)
+    roof_st = weather.get("roof_status") or match.get("roof_status") or "OPEN"
     pitch = match.get("pitch", "Balanced Surface")
 
     fav, dog = mm["fav"], mm["dog"]
@@ -349,15 +351,17 @@ def _build_dynamic_fallback(match: dict, weather: dict, mm: dict, center: dict =
             "math_meta": mm
         }
 
-    fmt_lbl = "১০০-বল" if fmt == "HUNDRED" else ("৫০-ওভার ODI" if fmt == "ODI" else "২০-ওভার T20")
+    fmt_lbl = "BBL T20 (4-Ov PP + Surge)" if match.get("is_mens_bbl") else ("১০০-বল" if fmt == "HUNDRED" else ("৫০-ওভার ODI" if fmt == "ODI" else "২০-ওভার T20"))
     par_margin = 18 if fmt == "ODI" else 8
 
-    if "High" in dew_tag:
-        dew_note = f"{dew_spread}°C ডিউ স্প্রেডে ({dew_tag}) ২য় ইনিংসে বল ভেজা হয়ে স্পিনারদের গ্রিপ কমবে এবং চেজিং সহজ হবে।"
+    if roof_st == "CLOSED":
+        dew_note = "Closed Roof ইনডোর স্টেডিয়াম—বাতাস বা শিশিরের কোনো প্রভাব থাকবে না, পিচ পুরো ৪০ ওভার সমান থাকবে।"
+    elif "High" in dew_tag:
+        dew_note = f"{dew_spread}°C ডিউ স্প্রেড ({dew_tag}) ও {wind_kmh} km/h বাতাসে ২য় ইনিংসে বল ভেজা হয়ে চেজিং সহজ হবে।"
     elif "Moderate" in dew_tag:
-        dew_note = f"{dew_spread}°C ডিউ স্প্রেডে ({dew_tag}) ২য় ইনিংসের শেষ দিকে হালকা শিশির পড়তে পারে; পেসারদের কাটার কার্যকর হবে।"
+        dew_note = f"{dew_spread}°C ডিউ স্প্রেড ({dew_tag}) ও {wind_kmh} km/h বাতাসে ২য় ইনিংসের শেষ দিকে হালকা শিশির পড়তে পারে।"
     else:
-        dew_note = f"{dew_spread}°C ডিউ স্প্রেডে ({dew_tag}) আউটফিল্ড শুকনো থাকবে; ২য় ইনিংসেও স্পিনাররা স্বাভাবিক গ্রিপ ও টার্ন পাবে।"
+        dew_note = f"{dew_spread}°C ডিউ স্প্রেড ({dew_tag}) ও {wind_kmh} km/h বাতাসে আউটফিল্ড শুকনো থাকবে; ২য় ইনিংসেও স্পিনাররা স্বাভাবিক গ্রিপ পাবে।"
 
     return {
         "ai_ok": False,
@@ -392,6 +396,7 @@ def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage
 
     t1, t2 = match["t1"], match["t2"]
     fmt = match.get("format", "T20")
+    is_mens_bbl = bool(match.get("is_mens_bbl"))
     xi_info = ""
     if center:
         xi_t1 = ", ".join((center.get("xi_t1") or [])[:11]) or "Not listed yet"
@@ -403,12 +408,15 @@ def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage
             f"{t2} Playing XI: {xi_t2}\n"
         )
 
-    format_rules = {
-        "T20": "20-over T20 match. Focus on 6-over Powerplay, Dew impact, Death bowling, and T20 par score.",
-        "HUNDRED": "100-ball (The Hundred) match. Refer to 25-ball Powerplay, 50-ball midpoint, 100-ball par — NEVER mention 20 overs.",
-        "ODI": "50-over ODI match. Focus on 10-over Powerplay, Middle Overs (11-40) spin/strike rotation, and 50-over par score.",
-        "TEST": f"5-day TEST match. Focus on Day 1 pitch, 1st innings par (~{match['par_score']}), 4th innings wear, and Draw risk ({weather.get('test_rain_days', 0)}/5 rainy days)."
-    }.get(fmt, "Analyze strictly by format.")
+    if is_mens_bbl:
+        fmt_rule_txt = "Men's Big Bash League (BBL) 20-over match. Uses Bat Flip (not coin), 4-over opening Powerplay + 2-over Power Surge after over 10, and optional Designated Batter/Fielder."
+    else:
+        fmt_rule_txt = {
+            "T20": "20-over T20 match. Focus on 6-over Powerplay, Dew impact, Death bowling, and T20 par score.",
+            "HUNDRED": "100-ball (The Hundred) match. Refer to 25-ball Powerplay, 50-ball midpoint, 100-ball par — NEVER mention 20 overs.",
+            "ODI": "50-over ODI match. Focus on 10-over Powerplay, Middle Overs (11-40) spin/strike rotation, and 50-over par score.",
+            "TEST": f"5-day TEST match. Focus on Day 1 pitch, 1st innings par (~{match['par_score']}), 4th innings wear, and Draw risk ({weather.get('test_rain_days', 0)}/5 rainy days)."
+        }.get(fmt, "Analyze strictly by format.")
 
     needs_toss_rule = (
         f'Because {mm["fav"]} is a strong favorite ({mm["base_prob"]}%), {mm["fav"]} is relatively Toss-Proof. You MUST set "needs_toss_team" to the underdog "{mm["dog"]}" and explain why {mm["dog"]} desperately needs the toss to stay alive.'
@@ -416,13 +424,16 @@ def analyze_match_with_ai(match: dict, weather: dict, center: dict = None, stage
         else f'This is a close match ({mm["base_prob"]}% vs {mm["dog_base"]}%). Pick whichever team ({t1} or {t2}) suffers more if forced to play against their preferred Bat-1st/Chase strength as "needs_toss_team" (it may be the same or opposite team as toss_edge_team, with clear tactical proof).'
     )
 
+    wind_kmh = weather.get("wind_kmh", 0.0)
+    roof_st = weather.get("roof_status") or match.get("roof_status") or "OPEN"
+
     prompt = f"""
 You are an elite quantitative cricket betting analyst writing for a sharp Bangladeshi bettor.
 Return ONLY valid JSON matching the schema below.
-Write strictly in Bengali and English ONLY (NEVER use Urdu, Arabic, Hindi, Russian/Cyrillic, or Chinese characters). Use English cricket terms: Powerplay, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Match Odds, Steam, Drift. NEVER write awkward Bengali translations like "বাজার প্রোটেকশন" — use "মার্কেট অডস" or "অডস ফ্লো". Do NOT use double quotes inside Bengali text.
+Write strictly in Bengali and English ONLY (NEVER use Urdu, Arabic, Hindi, Russian/Cyrillic, or Chinese characters). Use English cricket terms: Powerplay, Power Surge, Dew, Bowl First, Bat First, Chase, Par Score, Playing XI, Match Odds, Steam, Drift. NEVER write awkward Bengali translations like "বাজার প্রোটেকশন" — use "মার্কেট অডস" or "অডস ফ্লো". Do NOT use double quotes inside Bengali text.
 
 FORMAT RULE:
-- {format_rules}
+- {fmt_rule_txt}
 
 PRE-COMPUTED QUANTITATIVE ANCHORS (YOU MUST USE THESE EXACT NUMBERS):
 - Market-Anchored Favorite: {mm['fav']} ({mm['base_prob']}%) vs {mm['dog']} ({mm['dog_base']}%)
@@ -430,14 +441,14 @@ PRE-COMPUTED QUANTITATIVE ANCHORS (YOU MUST USE THESE EXACT NUMBERS):
 - Asymmetric Toss Swing Math:
   * If {mm['fav']} wins toss ({mm['toss_pref']}): +{mm['fav_swing']}% swing -> {mm['fav_proj']}% win chance
   * If {mm['dog']} wins toss ({mm['toss_pref']}): +{mm['dog_swing']}% swing -> {mm['dog_proj']}% win chance
-- Dew Tag: {weather['dew_tag']} (Spread {weather['dew_spread']}°C). If Low Dew, NEVER mention wet ball or spinners losing grip.
+- Dew Tag: {weather['dew_tag']} (Spread {weather['dew_spread']}°C) | Wind: {wind_kmh} km/h | Stadium Roof: {roof_st}. If Low Dew or Closed Roof, NEVER mention wet ball or spinners losing grip.
 - Needs-Toss Rule: {needs_toss_rule}
 
 MATCH CONTEXT ({stage}):
 - Fixture: {match['t1_full']} ({t1}) vs {match['t2_full']} ({t2})
 - Series: {match['series']} ({fmt} • {match['category']})
 - Venue: {match['venue']} | Pitch: {match['pitch']} | Format Par: {match['par_score']} | Chase Win%: {match['chase_pct']}%
-- Weather: Temp {weather['temp']}°C | Humidity {weather['humidity']}% | Rain {weather['rain_pct']}% | Dew Spread {weather['dew_spread']}°C ({weather['dew_tag']})
+- Weather: Temp {weather['temp']}°C | Humidity {weather['humidity']}% | Rain {weather['rain_pct']}% | Dew Spread {weather['dew_spread']}°C ({weather['dew_tag']}) | Wind {wind_kmh} km/h | Roof {roof_st}
 - Market Flow: {market_flow_str or 'N/A'}
 {xi_info}
 
@@ -453,11 +464,11 @@ RETURN EXACT JSON SCHEMA:
     "Market Flow: Sharp Bengali read on odds movement and pricing",
     "Asymmetric Toss Swing: MUST include exact +{mm['fav_swing']}% -> {mm['fav_proj']}% for {mm['fav']} vs +{mm['dog_swing']}% -> {mm['dog_proj']}% for {mm['dog']} and explain why",
     "Venue + Format Fit: Specific bowling/batting matchup for this ground and format",
-    "Condition & Form Read: Sharp note on current squad strength and dew/pitch"
+    "Condition & Form Read: Sharp note on current squad strength, wind/roof, and dew/pitch"
   ],
   "needs_toss_more": [
     "Bat-1st vs. Chase Split: Specific vulnerability of needs_toss_team if they lose the toss",
-    "Dew / Pitch Impact: How the exact dew/pitch conditions hurt or help needs_toss_team",
+    "Dew / Pitch Impact: How the exact dew/wind/pitch conditions hurt or help needs_toss_team",
     "1st-Innings Par Target: Exact par score pressure on needs_toss_team"
   ],
   "squad_audit": "One sharp Bengali sentence evaluating Playing XI strength/absences",
@@ -540,31 +551,31 @@ RETURN EXACT JSON SCHEMA:
     return result
 
 
-def generate_daily_improvement_brief(cycle_date: str, audit: dict, oos: dict) -> dict:
+def generate_daily_improvement_brief(cycle_date: str, audit: dict, oos: dict, bucket_trackers: dict = None) -> dict:
     """ভোর ৫:৫৫ AM ডেইলি সামারির জন্য এক্সিকিউটিভ নোট ও আলাদা AI ইম্প্রুভমেন্ট ব্রিফ জেনারেট করে।"""
-    rem = max(0, int(oos.get("target", 30)) - int(oos.get("played_total", 0)))
+    bt = bucket_trackers or {}
     fallback = {
         "ai_ok": False,
         "executive_note": (
-            f"আজকের সাইকেলে Played Toss Lab {audit['played_h']}/{audit['played_t']}, "
+            f"আজকের সাইকেলে Verified Toss {audit['played_h']}/{audit['played_t']}, "
             f"Direct Session Bet {audit['sbet_h']}/{audit['sbet_t']} এবং Sniper {audit['sniper_w']}W-{audit['sniper_l']}L রেকর্ড করেছে।"
         ),
         "toss_improvement": (
-            f"আজ Toss Lab Played {audit['played_h']}/{audit['played_t']} এবং SKIP ফিল্টার {audit['skip_saved']}টি লস বাঁচিয়েছে। "
-            f"আরও {rem}টি ফ্রেশ ম্যাচ জমলে প্রতিটি স্টার ক্যাটাগরির আসল অ্যাকুরেসি রিভিউ করা হবে।"
+            f"INTL Local-Time ও BBL 3-Rule বাকেট আলাদাভাবে লগ হচ্ছে; "
+            f"আজ SKIP ফিল্টার {audit['skip_saved']}টি লস বাঁচিয়েছে এবং {audit.get('unverified_cnt', 0)}টি ইনফার্ড টস বাদ দেওয়া হয়েছে।"
         ),
         "match_sniper_improvement": (
             f"মোট {audit['sniper_fired']}টি অটো স্নাইপার ফায়ার ও {audit['manual_cnt']}টি ম্যানুয়াল চেক এসেছে; "
-            f"লাইভ অডস ফিড {audit['no_odds_cnt']}টি ম্যাচে পেন্ডিং থাকায় ম্যানুয়াল টার্গেট চেক গুরুত্বপূর্ণ ছিল।"
+            f"{audit['no_odds_cnt']}টি ম্যাচে লাইভ অডস পেন্ডিং থাকায় ম্যানুয়াল টার্গেট অডস গুরুত্বপূর্ণ ছিল।"
         ),
         "session_bet_improvement": (
             f"১ম ইনিংস Direct Bet UNDER/OVER রেকর্ড {audit['sbet_h']}/{audit['sbet_t']} এবং "
-            f"Pre-Toss Fair Line গড় এরর ±{audit['avg_err']} রান—বড় এরর থাকা ভেন্যুগুলো 30-Match রিভিউতে টিউন করা যাবে।"
+            f"Pre-Toss Fair Line গড় এরর ±{audit['avg_err']} রান—BBL 4-Ov PP ও Surge ডেটা লগ হচ্ছে।"
         ),
         "code_api_diagnostic": (
-            f"API Telemetry: {audit['no_odds_cnt']} ম্যাচে অডস পেন্ডিং ও {audit['no_xi_cnt']} ম্যাচে টসের সময় Playing XI দেরিতে এসেছে।"
+            f"API Telemetry: {audit['no_odds_cnt']} ম্যাচে অডস পেন্ডিং, {audit['no_xi_cnt']} ম্যাচে XI দেরি এবং Wind/Roof ডেটা চালু আছে।"
         ),
-        "verdict": f"কোনো রুল এখনই বদলাবে না—আরও {rem}টি ফ্রেশ ম্যাচ পূর্ণ হলে ৩০-ম্যাচের মাস্টার কোড রিভিউ করা হবে।"
+        "verdict": "প্রতিটি বাকেটের (INTL 20 / BBL 15) ফ্রেশ টেস্ট পূর্ণ না হওয়া পর্যন্ত কোনো রুল বদলাবে না।"
     }
 
     if audit.get("total_matches", 0) == 0:
@@ -575,12 +586,10 @@ def generate_daily_improvement_brief(cycle_date: str, audit: dict, oos: dict) ->
         "cycle_date": cycle_date,
         "today": {
             "total_matches": audit["total_matches"],
-            "intl_cnt": audit["intl_cnt"],
-            "league_cnt": audit["league_cnt"],
+            "bucket_counts": audit.get("bucket_counts", {}),
             "toss_played": f"{audit['played_h']}/{audit['played_t']}",
-            "toss_watch": f"{audit['watch_h']}/{audit['watch_t']}",
             "skip_saved": audit["skip_saved"],
-            "skip_would_hit": audit["skip_would"],
+            "unverified_inferred": audit.get("unverified_cnt", 0),
             "toss_rows": audit["toss_rows"],
             "match_fav": f"{audit['fav_h']}/{audit['fav_t']}",
             "sniper_fired": audit["sniper_fired"],
@@ -594,36 +603,29 @@ def generate_daily_improvement_brief(cycle_date: str, audit: dict, oos: dict) ->
             "no_odds_matches": audit["no_odds_cnt"],
             "no_xi_at_toss": audit["no_xi_cnt"]
         },
-        "oos_30_progress": {
-            "played": f"{oos.get('played_hits', 0)}/{oos.get('played_total', 0)} (target {oos.get('target', 30)})",
-            "a_plus": f"{oos.get('a_plus_hits', 0)}/{oos.get('a_plus_total', 0)}",
-            "watch": f"{oos.get('watch_hits', 0)}/{oos.get('watch_total', 0)}",
-            "skip_saved": oos.get("skip_saved", 0),
-            "session_bets": f"{oos.get('session_bet_hits', 0)}/{oos.get('session_bet_total', 0)}",
-            "by_cat": oos.get("by_cat", {})
-        }
+        "isolated_bucket_trackers": bt
     }
 
     prompt = f"""
-You are a strict, objective quantitative cricket systems auditor reviewing one day's bot telemetry for a 30-match Out-of-Sample experiment.
+You are a strict, objective quantitative cricket systems auditor reviewing one day's bot telemetry across isolated buckets (INTL Local-Time 0/20, BBL 3-Rule Engine 0/15, and Other Leagues).
 Return ONLY valid JSON matching the exact schema below.
 Rules:
 - Write strictly in clean Bengali + English cricket terms ONLY (NO Hindi, Arabic, Urdu, Russian/Cyrillic, or Chinese).
 - Do NOT use double quotes inside Bengali strings.
-- Be honest and critical: NEVER flatter, NEVER recommend changing thresholds immediately based on 1 day of data—frame every improvement as a [30-Match Review Log] observation to verify after {rem} more matches.
-- Reference actual match names, venues, dew/swing, or session score errors from the JSON data below.
+- Be honest and critical: NEVER flatter, NEVER recommend changing thresholds immediately from 1 day of data—log observations cleanly for the bucket review.
+- Reference actual match names, buckets (INTL vs BBL R1/R2/R3), AU odds, wind/roof, or session score errors from the JSON data below.
 
 TELEMETRY DATA:
 {json.dumps(compact_payload, ensure_ascii=False)}
 
 RETURN EXACT JSON SCHEMA:
 {{
-  "executive_note": "1-2 sharp Bengali sentences summarizing today's overall performance (Toss Lab, Sniper, Session Bet UNDER/OVER).",
-  "toss_improvement": "1-2 sharp Bengali sentences diagnosing Toss Lab hits/misses/skips and what pattern to watch for the 30-match review.",
-  "match_sniper_improvement": "1-2 sharp Bengali sentences diagnosing Match Winner, Sniper EV/Manual checks, and odds coverage.",
-  "session_bet_improvement": "1-2 sharp Bengali sentences diagnosing 1st Innings Bet UNDER/OVER calls, pitch par score gaps, and batting/chase reads.",
-  "code_api_diagnostic": "1-2 sharp Bengali sentences on API telemetry (missing live odds, delayed Playing XI, or venue par tuning notes).",
-  "verdict": "1 concise Bengali sentence advising tomorrow's stance while keeping rules locked until 30 fresh matches finish."
+  "executive_note": "1-2 sharp Bengali sentences summarizing today's performance across Toss/Bat-Flip, Sniper, and Session Bet UNDER/OVER.",
+  "toss_improvement": "1-2 sharp Bengali sentences comparing INTL Local-Time and BBL 3-Rule (R1 A+ vs R2 Home vs R3 Rev-Dew) outcomes.",
+  "match_sniper_improvement": "1-2 sharp Bengali sentences diagnosing Match Winner, Sniper EV/Manual checks, and AU/live odds coverage.",
+  "session_bet_improvement": "1-2 sharp Bengali sentences diagnosing 1st Innings Bet UNDER/OVER calls, BBL 4-Ov PP/Surge, and pitch par errors.",
+  "code_api_diagnostic": "1-2 sharp Bengali sentences on API telemetry (missing live odds, delayed Playing XI, wind/roof or inferred toss logs).",
+  "verdict": "1 concise Bengali sentence advising tomorrow's stance while keeping bucket rules locked."
 }}
 """.strip()
 
