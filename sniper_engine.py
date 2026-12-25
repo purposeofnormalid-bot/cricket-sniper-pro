@@ -5,7 +5,8 @@ from config import (
     MIN_MODEL_PROB, MIN_VALUE_EDGE, SESSION_PROB_CAP
 )
 
-OOS_TARGET_MATCHES = 30
+INTL_TARGET_MATCHES = 20
+LEAGUE_TARGET_MATCHES = 15
 
 
 def esc(text) -> str:
@@ -69,6 +70,8 @@ def compute_min_target_odds(model_prob: float, target_ev: float = 1.07) -> float
 
 def compute_adaptive_par(base_par: int, dew_tag: str, fmt: str = "T20") -> int:
     if fmt == "TEST":
+        return base_par
+    if "Closed Roof" in (dew_tag or ""):
         return base_par
     if fmt == "ODI":
         if "High" in dew_tag:
@@ -349,12 +352,15 @@ def _format_numbered_points(items: list) -> str:
     return "\n".join(out)
 
 
-def _fmt_badge(fmt: str) -> str:
+def _fmt_badge(fmt: str, is_mens_bbl: bool = False) -> str:
+    if is_mens_bbl:
+        return "T20 • BBL"
     return "THE HUNDRED" if fmt == "HUNDRED" else fmt
 
 
 def _match_top_line(m: dict) -> str:
-    return f"🏏 <b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> <code>({_fmt_badge(m.get('format', 'T20'))})</code>"
+    badge = _fmt_badge(m.get("format", "T20"), bool(m.get("is_mens_bbl")))
+    return f"🏏 <b>{esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> <code>({badge})</code>"
 
 
 def _is_same_team(a: str, b: str, m: dict) -> bool:
@@ -378,28 +384,48 @@ def _is_same_team(a: str, b: str, m: dict) -> bool:
     return False
 
 
-def _lab_pick_str(team: str, side: str) -> str:
-    tag_map = {"EDGE": "Edge", "NEED": "Need"}
-    tag = tag_map.get(side, "Pick")
+def _resolve_bucket(m: dict) -> tuple[str, bool, bool]:
+    b = m.get("league_bucket")
+    if b:
+        return b, bool(m.get("is_league", b != "INTL")), bool(m.get("is_mens_bbl", b == "BBL"))
+    series_blob = f"{m.get('series') or ''} {m.get('desc') or ''} {m.get('t1_full') or ''} {m.get('t2_full') or ''}".lower()
+    womens = bool(m.get("is_womens")) or ("women" in series_blob)
+    if any(k in series_blob for k in ("big bash", "bbl", "wbbl")):
+        return ("WBBL", True, False) if womens else ("BBL", True, True)
+    if any(k in series_blob for k in ("ilt20", "international league t20")):
+        return "ILT20", True, False
+    if "sa20" in series_blob:
+        return "SA20", True, False
+    if "bpl" in series_blob or "bangladesh premier" in series_blob:
+        return "BPL", True, False
+    if any(k in series_blob for k in ("league", "ipl", "wpl", "psl", "cpl", "hundred", "mlc", "lpl", "smash")):
+        return "OTHER_LEAGUE", True, False
+    return "INTL", False, False
+
+
+def _short_pick(team: str, tag: str) -> str:
     t = (team or "TBA").strip().replace("-", "")[:4]
     return f"{t} ({tag})"
 
 
-def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
+def _build_toss_lab_block(m: dict, weather: dict, ai: dict, flip_stats: dict = None) -> str:
     fmt = m.get("format", "T20")
-    series_blob = f"{m.get('series') or ''} {m.get('desc') or ''}".lower()
-    is_league = any(
-        k in series_blob for k in [
-            "league", "ipl", "wpl", "bbl", "wbbl", "bpl", "psl",
-            "cpl", "sa20", "ilt20", "hundred", "mlc", "lpl", "smash"
-        ]
-    )
+    bucket, is_league, is_mens_bbl = _resolve_bucket(m)
+    m["league_bucket"] = bucket
+    m["is_league"] = is_league
+    m["is_mens_bbl"] = is_mens_bbl
+    m["toss_lab_is_league"] = is_league
 
     edge_team = (ai.get("toss_edge_team") or m.get("t1") or "T1").strip()
     needs_team = (ai.get("needs_toss_team") or m.get("t2") or "T2").strip()
+    t1 = (m.get("t1") or "T1").strip()
+    t2 = (m.get("t2") or "T2").strip()
+    true_home = (m.get("true_home_team") or t1).strip()
+    away_team = t2 if _is_same_team(true_home, t1, m) else t1
 
     spread = float(weather.get("dew_spread", 3.5) or 3.5)
     dew_tag = weather.get("dew_tag", "Moderate Dew")
+    wind_kmh = float(weather.get("wind_kmh", 0.0) or 0.0)
     chase_pct = int(m.get("chase_pct", 54))
     if fmt == "TEST":
         dyn_swing = 4.5 if weather.get("test_rain_days", 0) <= 1 else 2.5
@@ -407,160 +433,207 @@ def _build_toss_lab_block(m: dict, weather: dict, ai: dict) -> str:
         dew_factor = 3.5 if "High" in dew_tag else (1.5 if "Moderate" in dew_tag else 0.0)
         dyn_swing = round(max(1.5, min(8.5, abs(chase_pct - 50) * 0.35 + dew_factor)), 1)
 
-    m["toss_lab_is_league"] = is_league
     m["toss_lab_dew"] = spread
     m["toss_lab_swing"] = dyn_swing
+    m["toss_lab_wind"] = wind_kmh
 
-    border = "+--------+---------+-------------+"
+    # ==================== ENGINE A: INTERNATIONAL (LOCAL-TIME RULE) ====================
+    if not is_league:
+        local_slot = m.get("local_slot") or ("DAY" if fmt == "TEST" else "D/N_ODI" if fmt == "ODI" else "DAY")
+        local_hm = m.get("local_toss_hm") or m.get("toss_bdt") or "TBA"
+        local_tz = m.get("local_tz") or "LOCAL"
+        slot_lbl = "☀️ DAY" if local_slot == "DAY" else ("🌇 D/N ODI" if local_slot == "D/N_ODI" else "🌙 NIGHT T20")
 
-    def _row(c1: str, c2: str, c3: str) -> str:
-        return f"| {c1:<6} |{c2:^9}|{c3:^13}|"
-
-    if is_league:
-        lab_header = "🧪 TOSS LAB • [LEAGUE • 4-RULE STAR]"
-        m1_label, m1_data = "M1 Dew", f"{spread:.1f}°C"
-        if spread < 8.0:
-            m1_side, m1_team = "NEED", needs_team
-            r1_txt = f"• <b>M1 Dew:</b> ৮°C-এর কম ➔ <b>{esc(m1_team)} (Need)</b>"
-        else:
-            m1_side, m1_team = "EDGE", edge_team
-            r1_txt = f"• <b>M1 Dew:</b> ৮°C বা বেশি ➔ <b>{esc(m1_team)} (Edge)</b>"
-
-        m2_label, m2_data = "M2 Swg", f"+{dyn_swing:.1f}%"
-        if dyn_swing < 2.0:
-            m2_side, m2_team = "NEED", needs_team
-            r2_txt = f"• <b>M2 Swg:</b> ২%-এর কম ➔ <b>{esc(m2_team)} (Need)</b>"
-        else:
-            m2_side, m2_team = "EDGE", edge_team
-            r2_txt = f"• <b>M2 Swg:</b> ২% বা বেশি ➔ <b>{esc(m2_team)} (Edge)</b>"
-
-        m1_pick = _lab_pick_str(m1_team, m1_side)
-        m2_pick = _lab_pick_str(m2_team, m2_side)
-        is_ds = _is_same_team(m1_team, m2_team, m)
-
-        m["toss_lab_raw_pick"] = m1_team
+        m1_swg_pick = needs_team if dyn_swing < 4.0 else edge_team
+        m["toss_lab_raw_pick"] = needs_team
         m["toss_lab_is_watch"] = False
 
-        if is_ds and spread < 8.0:
-            stars_lbl = "⭐⭐⭐⭐⭐ A+ Low-Dew DS"
-            m["toss_lab_pick"] = m1_team
-            m["toss_lab_cat"] = "LG_C1"
+        if local_slot in ("DAY", "D/N_ODI"):
+            stars_lbl = "⭐⭐⭐⭐⭐ DAY Active" if local_slot == "DAY" else "⭐⭐⭐⭐ D/N ODI Active"
+            m["toss_lab_pick"] = needs_team
+            m["toss_lab_cat"] = "INTL_DAY" if local_slot == "DAY" else "INTL_DN_ODI"
             m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "A+"
-            sync_line = f"STATUS ➔ {stars_lbl}: {m1_team}"
-        elif is_ds and spread >= 12.0:
-            stars_lbl = "⭐⭐⭐⭐⭐ A+ Dry-Air DS"
-            m["toss_lab_pick"] = m1_team
-            m["toss_lab_cat"] = "LG_C2"
-            m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "A+"
-            sync_line = f"STATUS ➔ {stars_lbl}: {m1_team}"
-        elif not is_ds:
-            stars_lbl = "⭐⭐⭐ Split (Low Stake)"
-            m["toss_lab_pick"] = m1_team
-            m["toss_lab_cat"] = "LG_C3"
-            m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "SPLIT"
-            sync_line = f"STATUS ➔ {stars_lbl}: {m1_team} (M1)"
+            m["toss_lab_tier"] = "A+" if local_slot == "DAY" else "STD"
+            m["multi_rule_picks"] = {
+                "R1_LOCAL": needs_team,
+                "R2_SWING": m1_swg_pick
+            }
+            pick_cell = _short_pick(needs_team, "Need")
+            verdict_line = f"🎯 TOSS PICK: {needs_team} (Need) • [{stars_lbl}]"
         else:
-            stars_lbl = "⛔ SKIP (Transition 8-11.9°C)"
+            stars_lbl = "⛔ SKIP (Night T20)"
             m["toss_lab_pick"] = "SKIP"
-            m["toss_lab_cat"] = "LG_C4_SKIP"
+            m["toss_lab_cat"] = "INTL_NIGHT_SKIP"
             m["toss_lab_stars"] = stars_lbl
             m["toss_lab_tier"] = "SKIP"
-            sync_line = f"STATUS ➔ {stars_lbl}"
+            m["multi_rule_picks"] = {
+                "R1_LOCAL": "SKIP",
+                "R2_SWING": m1_swg_pick
+            }
+            pick_cell = "SKIP (Night)"
+            verdict_line = "⛔ STATUS: SKIP (Night T20 — No Verified Edge)"
 
-        table_lines = [
-            lab_header, border, _row("Method", "Data", "Pick"), border,
-            _row(m1_label, m1_data, m1_pick), _row(m2_label, m2_data, m2_pick),
-            border, sync_line
+        bdr = "+------------+-------------+-------------+"
+
+        def _r(c1, c2, c3):
+            return f"| {c1:<10} |{c2:^13}|{c3:^13}|"
+
+        tbl = [
+            "🧪 TOSS LAB • [INTL • LOCAL-TIME RULE]",
+            bdr,
+            _r("Check", "Data", "Result"),
+            bdr,
+            _r("Local Time", f"{local_hm[:8]}", slot_lbl[:11]),
+            _r("R1 Local", local_slot, pick_cell),
+            _r("R2 SwgRef", f"+{dyn_swing:.1f}%", _short_pick(m1_swg_pick, "Ref")),
+            bdr,
+            verdict_line
         ]
-        pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
-        reasons_block = f"{r1_txt}\n{r2_txt}"
-    else:
-        lab_header = "🧪 TOSS LAB • [INTL TEST • 5-RULE STAR]" if fmt == "TEST" else "🧪 TOSS LAB • [INTL • 5-RULE STAR]"
-        odds_available = bool(
-            (m.get("pre_toss_t1_odds") and m.get("pre_toss_t2_odds"))
-            or (m.get("open_t1_odds") and m.get("open_t2_odds"))
+        pre_box = f"<pre>{esc(chr(10).join(tbl))}</pre>"
+        notes = (
+            f"• <b>R1 Local-Time ({esc(local_hm)} {esc(local_tz)}):</b> {esc(slot_lbl)} ➔ "
+            + (f"<b>{esc(needs_team)} (Need)</b>" if local_slot != "NIGHT_T20" else "<b>⛔ SKIP</b>")
+            + f"\n• <b>R2 Ref (Old Swing +{dyn_swing:.1f}%):</b> <code>{esc(m1_swg_pick)}</code> <i>(প্যারালাল লগ)</i>"
         )
-        odds_tag = "Verified" if odds_available else "Pending"
+        rules_box = (
+            "<blockquote expandable>📖 <b>INTL LOCAL-TIME RULE (LOCKED 0/20 FRESH TEST)</b>\n"
+            "• <b>☀️ DAY / 🌇 D-N ODI:</b> Need টিম পিক (ঐতিহাসিক ১৭/১৯ = ৮৯.৫%)\n"
+            "• <b>🌙 NIGHT T20 (≥৪:৩০ PM লোকাল):</b> অটো ⛔ SKIP (কোনো এজ নেই)</blockquote>"
+        )
+        return f"{pre_box}\n{notes}\n{rules_box}"
 
-        if dyn_swing < 4.0:
-            m1_side, m1_team = "NEED", needs_team
-            side_lbl = "Need"
-            rule_txt = f"• <b>M1 Swg:</b> ৪%-এর কম ➔ <b>{esc(m1_team)} (Need)</b> | Dew: <code>{spread:.1f}°C</code> | Odds: <code>{odds_tag}</code>"
+    # ==================== ENGINE B & C: LEAGUES (MULTI-RULE PARALLEL ENGINE) ====================
+    r1_m1 = needs_team if spread < 8.0 else edge_team
+    r1_m2 = needs_team if dyn_swing < 2.0 else edge_team
+    is_ds = _is_same_team(r1_m1, r1_m2, m)
+
+    if is_ds and (spread < 8.0 or spread >= 12.0):
+        r1_mode = "⭐ A+"
+        r1_tier = "A+"
+        r1_pick = r1_m1
+        r1_tag = "Low-Dew DS" if spread < 8.0 else "Dry-Air DS"
+    elif not is_ds:
+        r1_mode = "3★ Split"
+        r1_tier = "SPLIT"
+        r1_pick = r1_m1
+        r1_tag = "Split M1"
+    else:
+        r1_mode = "⛔ SKIP"
+        r1_tier = "SKIP"
+        r1_pick = "SKIP"
+        r1_tag = "8-11.9°C"
+
+    r2_home_pick = true_home
+
+    if is_mens_bbl:
+        # Men's BBL: 3 Parallel Rules — R1 (A+ DewSync), R2 (True Home Flipper), R3 (BBL Rev-Dew <10°C T1 / >=10°C T2)
+        r3_pick = true_home if spread < 10.0 else away_team
+        r3_label = "R3 RevDew"
+        r3_data = f"{spread:.1f}°C"
+        r3_desc = f"Dew {spread:.1f}°C ({'<10°C ➔ Home' if spread < 10.0 else '≥10°C ➔ Away'})"
+        m["multi_rule_picks"] = {
+            "R1_APLUS": r1_pick,
+            "R1_RAW": r1_m1,
+            "R2_HOME": r2_home_pick,
+            "R3_REVDEW": r3_pick
+        }
+        active_votes = [p for p in (r1_m1, r2_home_pick, r3_pick) if p]
+        t1_votes = sum(1 for p in active_votes if _is_same_team(p, true_home, m))
+        t2_votes = len(active_votes) - t1_votes
+        if t1_votes == 3:
+            consensus_pick = true_home
+            verdict_line = f"🟢 BBL FULL SYNC (3/3): {true_home} [TEST]"
+        elif t2_votes == 3:
+            consensus_pick = away_team
+            verdict_line = f"🟢 BBL FULL SYNC (3/3): {away_team} [TEST]"
         else:
-            m1_side, m1_team = "EDGE", edge_team
-            side_lbl = "Edge"
-            rule_txt = f"• <b>M1 Swg:</b> ৪% বা বেশি ➔ <b>{esc(m1_team)} (Edge)</b> | Dew: <code>{spread:.1f}°C</code> | Odds: <code>{odds_tag}</code>"
+            consensus_pick = true_home if t1_votes >= t2_votes else away_team
+            verdict_line = f"🟡 BBL SPLIT (2/3 ➔ {consensus_pick}) [TEST]"
 
-        m["toss_lab_raw_pick"] = m1_team
+        m["toss_lab_pick"] = consensus_pick
+        m["toss_lab_raw_pick"] = r1_m1
+        m["toss_lab_cat"] = f"BBL_{r1_tier}"
+        m["toss_lab_stars"] = f"🧪 BBL 3-Rule ({r1_mode})"
+        m["toss_lab_tier"] = "A+" if (t1_votes == 3 or t2_votes == 3) else "TEST"
         m["toss_lab_is_watch"] = False
 
-        if dyn_swing >= 2.5 and (fmt != "TEST" or odds_available):
-            stars_lbl = "⭐⭐⭐⭐⭐ A+ Core"
-            m["toss_lab_pick"] = m1_team
-            m["toss_lab_cat"] = "INTL_C1"
-            m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "A+"
-            m1_pick = _lab_pick_str(m1_team, m1_side)
-            tier_line = f"STATUS ➔ {stars_lbl}: {m1_team} ({side_lbl})"
-        elif fmt == "TEST" and not odds_available:
-            stars_lbl = "⛔ SKIP (No-Odds TEST)"
-            m["toss_lab_pick"] = "SKIP"
-            m["toss_lab_cat"] = "INTL_C5_SKIP"
-            m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "SKIP"
-            m1_pick = "SKIP (TEST)"
-            tier_line = f"STATUS ➔ {stars_lbl}"
-        elif odds_available:
-            stars_lbl = "⭐⭐⭐⭐ Odds Verified"
-            m["toss_lab_pick"] = m1_team
-            m["toss_lab_cat"] = "INTL_C2"
-            m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "STD"
-            m1_pick = _lab_pick_str(m1_team, m1_side)
-            tier_line = f"STATUS ➔ {stars_lbl}: {m1_team} ({side_lbl})"
-        elif dyn_swing >= 1.9:
-            stars_lbl = "⭐⭐⭐ Mid-Swing"
-            m["toss_lab_pick"] = m1_team
-            m["toss_lab_cat"] = "INTL_C3"
-            m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "STD"
-            m1_pick = _lab_pick_str(m1_team, m1_side)
-            tier_line = f"STATUS ➔ {stars_lbl}: {m1_team} ({side_lbl})"
-        elif spread >= 8.0:
-            stars_lbl = "⭐⭐ Dry-Need (Watch)"
-            m["toss_lab_pick"] = m1_team
-            m["toss_lab_cat"] = "INTL_C4_WATCH"
-            m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "WATCH"
-            m["toss_lab_is_watch"] = True
-            m1_pick = _lab_pick_str(m1_team, m1_side)
-            tier_line = f"STATUS ➔ {stars_lbl}: {m1_team} ({side_lbl})"
-        else:
-            stars_lbl = "⛔ SKIP (Low-Swg & Dew<8°C)"
-            m["toss_lab_pick"] = "SKIP"
-            m["toss_lab_cat"] = "INTL_C5_SKIP"
-            m["toss_lab_stars"] = stars_lbl
-            m["toss_lab_tier"] = "SKIP"
-            m1_pick = "SKIP (50/50)"
-            tier_line = f"STATUS ➔ {stars_lbl}"
+        header_lbl = "🧪 TOSS LAB • [MEN'S BBL • 3-RULE ENGINE]"
+        r3_mode = "🧪 TEST"
+    else:
+        # Other Leagues (ILT20, SA20, BPL, WBBL, IPL): R1 A+ DewSync stays PRIMARY, R2 Home & R3 Swing passive
+        r3_pick = r1_m2
+        r3_label = "R3 M2Swg"
+        r3_data = f"+{dyn_swing:.1f}%"
+        r3_desc = f"M2 Swing +{dyn_swing:.1f}% ➔ {r3_pick}"
+        m["multi_rule_picks"] = {
+            "R1_APLUS": r1_pick,
+            "R1_RAW": r1_m1,
+            "R2_HOME": r2_home_pick,
+            "R3_SWING": r3_pick
+        }
+        m["toss_lab_pick"] = r1_pick
+        m["toss_lab_raw_pick"] = r1_m1
+        m["toss_lab_cat"] = f"{bucket}_{r1_tier}"
+        m["toss_lab_stars"] = f"{r1_mode} ({r1_tag})"
+        m["toss_lab_tier"] = r1_tier
+        m["toss_lab_is_watch"] = False
 
-        table_lines = [
-            lab_header, border, _row("Method", "Data", "Pick"), border,
-            _row("M1 Swg", f"+{dyn_swing:.1f}%", m1_pick),
-            border, tier_line
-        ]
-        pre_box = f"<pre>{esc(chr(10).join(table_lines))}</pre>"
-        reasons_block = rule_txt
+        header_lbl = f"🧪 TOSS LAB • [{bucket} • MULTI-RULE]"
+        verdict_line = (
+            f"🎯 PRIMARY ({r1_mode}): {r1_pick} ({r1_tag})"
+            if r1_pick != "SKIP"
+            else f"⛔ PRIMARY SKIP ({r1_tag}) | R2 Home: {r2_home_pick}"
+        )
+        r3_mode = "📊 LOG"
 
-    rules_box = (
-        "<blockquote expandable>📖 <b>TOSS LAB 9-RULE STAR SYSTEM (LOCKED FOR 30 GAMES)</b>\n"
-        "• <b>INTL (M1 Swg: &lt;4% Need, ≥4% Edge):</b> 5★ A+ Core (Swg≥2.5% LO/Odds) | 4★ Odds Ver. | 3★ Mid-Swg (1.9–2.4%) | 2★ Watch (Dew≥8°C) | ⛔ SKIP (No-Odds TEST বা ≤1.8% &amp; Dew&lt;8°C)\n"
-        "• <b>LEAGUE (M1 Dew 8°C | M2 Swg 2%):</b> 5★ Low-Dew DS (&lt;8°C) | 5★ Dry-Air DS (≥12°C) | 3★ Split (Low Stake) | ⛔ SKIP (DS 8–11.9°C)</blockquote>"
+    bdr = "+-----------+----------+-----------+---------+"
+
+    def _lr(c1, c2, c3, c4):
+        return f"| {c1:<9} |{c2:^10}|{c3:^11}|{c4:^9}|"
+
+    r1_disp = _short_pick(r1_pick, "A+") if r1_tier == "A+" else ("SKIP" if r1_pick == "SKIP" else _short_pick(r1_pick, "M1"))
+    tbl = [
+        header_lbl,
+        bdr,
+        _lr("Rule", "Data", "Pick", "Mode"),
+        bdr,
+        _lr("R1 DewSnc", f"{spread:.1f}°C", r1_disp, r1_mode[:7]),
+        _lr("R2 Home", "Flipper", _short_pick(r2_home_pick, "Hm"), "🧪 TEST"),
+        _lr(r3_label, r3_data, _short_pick(r3_pick, "T3"), r3_mode[:7]),
+        bdr,
+        verdict_line
+    ]
+    pre_box = f"<pre>{esc(chr(10).join(tbl))}</pre>"
+
+    fs = flip_stats or {}
+    h_st = fs.get(true_home, [0, 0])
+    a_st = fs.get(away_team, [0, 0])
+    streak_note = (
+        f"\n• <b>Flip Streaks:</b> {esc(true_home)} <code>{h_st[0]}/{h_st[1]}</code> vs {esc(away_team)} <code>{a_st[0]}/{a_st[1]}</code>"
+        if (h_st[1] > 0 or a_st[1] > 0) else ""
     )
-    return f"{pre_box}\n{reasons_block}\n{rules_box}"
+
+    notes = (
+        f"• <b>R1 (A+ DewSync):</b> Dew <code>{spread:.1f}°C</code> + Swg <code>+{dyn_swing:.1f}%</code> ➔ <b>{esc(r1_pick)}</b> (<i>{esc(r1_tag)}</i>)\n"
+        f"• <b>R2 (Home Flipper):</b> <b>{esc(true_home)}</b> vs Caller <b>{esc(away_team)}</b>\n"
+        f"• <b>{esc(r3_label)}:</b> {esc(r3_desc)} ➔ <b>{esc(r3_pick)}</b>{streak_note}"
+    )
+
+    if is_mens_bbl:
+        rules_box = (
+            "<blockquote expandable>📖 <b>MEN'S BBL ISOLATED 3-RULE TEST (0/15)</b>\n"
+            "• <b>R1 (A+ DewSync):</b> পুরোনো Dew 8°C + Swg 2% সিঙ্ক (অন্যান্য লিগে A+, BBL-এ কম্পেয়ার)\n"
+            "• <b>R2 (Home Flipper):</b> ভেন্যু-ভিত্তিক আসল হোম টিম (Bat Flipper)\n"
+            "• <b>R3 (BBL Rev-Dew):</b> Dew &lt;10°C ➔ Home, Dew ≥10°C ➔ Away (এক্সপেরিমেন্টাল টেস্ট)\n"
+            "• <b>Isolation:</b> BBL ডেটা আলাদা বাকেটে সেভ হবে—অন্য লিগ বা ইন্টারন্যাশনালে কোনো ইফেক্ট পড়বে না।</blockquote>"
+        )
+    else:
+        rules_box = (
+            f"<blockquote expandable>📖 <b>{esc(bucket)} ISOLATED BUCKET RULES (0/15)</b>\n"
+            "• <b>R1 Primary (A+ DewSync):</b> Dew &lt;8°C Need, ≥8°C Edge (Double Sync &lt;8 বা ≥12°C = ⭐ A+)\n"
+            "• <b>R2 &amp; R3:</b> হোম টিম ও M2 Swing প্যারালালে লগ হচ্ছে আলাদা বাকেটে।</blockquote>"
+        )
+    return f"{pre_box}\n{notes}\n{rules_box}"
 
 
 def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
@@ -589,41 +662,60 @@ def format_midnight_radar(date_str: str, matches: list, health: dict) -> str:
         else:
             status_pill = "<code>⏳ UPCOMING</code>"
 
+        loc_extra = f" | Local: <code>{m['local_toss_hm']} {m.get('local_tz', '')}</code>" if m.get("local_toss_hm") else ""
         time_line = (
             "⏰ <code>Time TBA on Feed (Auto-Watch Active)</code>"
             if m.get("time_tba")
-            else f"⏰ Pre-Toss: <code>{m['pre_toss_bdt']}</code> | Toss: <code>{m['toss_bdt']}</code> | Match: <code>{m['start_bdt']} BDT</code>"
+            else f"⏰ Pre-Toss: <code>{m['pre_toss_bdt']}</code> | Toss: <code>{m['toss_bdt']}</code> | Match: <code>{m['start_bdt']} BDT</code>{loc_extra}"
         )
 
         lines.append(
             f"<b>{idx}. {esc(m['t1_full'])} vs {esc(m['t2_full'])}</b> {status_pill}\n"
-            f"🏆 <i>{esc(m['series'])}</i> <code>({_fmt_badge(m['format'])} • {esc(m['category'])})</code>\n"
+            f"🏆 <i>{esc(m['series'])}</i> <code>({_fmt_badge(m['format'], bool(m.get('is_mens_bbl')))} • {esc(m['category'])})</code>\n"
             f"🏟️ <i>{esc(m['venue'])}</i>\n"
             f"{time_line}\n"
         )
 
-    lines.append("<blockquote>🔒 <i>Zero-Credit Gate + 4-Format Router Active: T20, The Hundred, ODI ও Test আলাদা লজিকে ট্র্যাক হবে।</i></blockquote>")
+    lines.append("<blockquote>🔒 <i>Zero-Credit Gate + Isolated Bucket Engine (INTL Local-Time • BBL 3-Rule • Other Leagues) Active।</i></blockquote>")
     return "\n".join(lines)
 
 
-def format_pre_toss_blueprint(m: dict, weather: dict, ai: dict) -> str:
+def format_pre_toss_blueprint(m: dict, weather: dict, ai: dict, flip_stats: dict = None) -> str:
     fmt = m.get("format", "T20")
-    cat_tag = "FRANCHISE" if any(k in m["series"].lower() for k in ["league", "ipl", "wpl", "bbl", "wbbl", "bpl", "psl", "cpl", "sa20", "ilt20", "hundred", "mlc", "lpl", "smash"]) else m["category"].upper()
+    bucket, is_league, is_mens_bbl = _resolve_bucket(m)
+    cat_tag = "MEN'S BBL" if is_mens_bbl else (bucket if is_league else m["category"].upper())
     te_block = _format_numbered_points(ai["toss_edge"])
     nt_block = _format_numbered_points(ai["needs_toss_more"])
     h_ai = "✅" if ai.get("ai_ok") else "⚠️"
-    toss_lab_block = _build_toss_lab_block(m, weather, ai)
+    toss_lab_block = _build_toss_lab_block(m, weather, ai, flip_stats=flip_stats)
+
+    local_slot = m.get("local_slot") or ""
+    slot_icon = "☀️ DAY" if local_slot == "DAY" else ("🌇 D/N" if local_slot == "D/N_ODI" else "🌙 NIGHT")
+    loc_str = f" <i>({esc(m.get('local_toss_hm', ''))} {esc(m.get('local_tz', ''))} • {slot_icon})</i>" if m.get("local_toss_hm") else ""
+
+    wind_kmh = float(weather.get("wind_kmh", 0.0) or 0.0)
+    roof_st = weather.get("roof_status") or m.get("roof_status") or "OPEN"
+    wind_roof_str = f" • 💨 Wind <code>{wind_kmh} km/h</code> • Roof: <code>{esc(roof_st)}</code>"
 
     if fmt == "TEST":
-        w_line = f"💧 <i>Day-1 Rain <code>{weather['rain_pct']}%</code> • 5-Day Rain: <code>{weather.get('test_rain_days', 0)}/5</code> days • 1st Inn Par <code>{m['par_score']}</code> • {esc(ai['pitch_type'])}</i>"
+        w_line = f"💧 <i>Day-1 Rain <code>{weather['rain_pct']}%</code> • 5-Day Rain: <code>{weather.get('test_rain_days', 0)}/5</code> days{wind_roof_str} • 1st Inn Par <code>{m['par_score']}</code> • {esc(ai['pitch_type'])}</i>"
     else:
-        w_line = f"💧 <i>Rain <code>{weather['rain_pct']}%</code> • Dew Spread <code>{weather['dew_spread']}°C</code> ({esc(weather['dew_tag'])}) • Par <code>{m['par_score']}</code> • {esc(ai['pitch_type'])}</i>"
+        w_line = f"💧 <i>Rain <code>{weather['rain_pct']}%</code> • Dew Spread <code>{weather['dew_spread']}°C</code> ({esc(weather['dew_tag'])}){wind_roof_str} • Par <code>{m['par_score']}</code> • {esc(ai['pitch_type'])}</i>"
+
+    bbl_meta_line = ""
+    if is_mens_bbl:
+        true_home = m.get("true_home_team") or m["t1"]
+        away_t = m["t2"] if _is_same_team(true_home, m["t1"], m) else m["t1"]
+        bbl_meta_line = (
+            f"\n🧢 <b>Bat-Flip Meta:</b> Home Flipper <code>{esc(true_home)}</code> vs Away Caller <code>{esc(away_t)}</code> • "
+            f"<i>4-Ov PP + 2-Ov Surge Active</i>"
+        )
 
     return (
         f"{_match_top_line(m)}\n"
-        f"🪙 <b><u>PRE-TOSS GAMEPLAN</u> • ({cat_tag})</b>\n"
-        f"🏟️ <i>{esc(m['venue'])}</i> • Toss: <code>{m['toss_bdt']} BDT</code>\n"
-        f"{w_line}\n\n"
+        f"🪙 <b><u>PRE-TOSS GAMEPLAN</u> • ({esc(cat_tag)})</b>\n"
+        f"🏟️ <i>{esc(m['venue'])}</i> • Toss: <code>{m['toss_bdt']} BDT</code>{loc_str}\n"
+        f"{w_line}{bbl_meta_line}\n\n"
         f"🎯 <b><u>TOSS EDGE &amp; MARKET FLOW: {esc(ai['toss_edge_team'])}</u></b>\n"
         f"{te_block}\n\n"
         f"⚖️ <b><u>NEEDS TOSS MORE: {esc(ai['needs_toss_team'])}</u></b>\n"
@@ -638,49 +730,79 @@ def format_pre_toss_blueprint(m: dict, weather: dict, ai: dict) -> str:
 
 def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: dict, weather: dict) -> str:
     fmt = m.get("format", "T20")
+    bucket, is_league, is_mens_bbl = _resolve_bucket(m)
     t_win = _pretty_team(center.get("toss_winner", ""))
+    is_inferred = bool(center.get("toss_inferred"))
+
     m["had_live_odds"] = bool(odds.get("odds_available"))
     m["had_xi_at_toss"] = bool(center.get("xi_t1") or center.get("xi_t2"))
+    m["toss_verified"] = bool(t_win and not is_inferred)
+    m["toss_inferred"] = is_inferred
+    if center.get("captain_t1"):
+        m["captain_t1"] = center["captain_t1"]
+    if center.get("captain_t2"):
+        m["captain_t2"] = center["captain_t2"]
 
     if t_win:
         m["actual_toss_winner"] = t_win
         m["actual_toss_decision"] = (center.get("toss_decision") or "").upper()
-        if center.get("toss_inferred"):
-            toss_str = f"{esc(t_win)} batting first <i>(Auto-Confirmed from Live Play)</i>"
+        if is_inferred:
+            toss_str = f"{esc(t_win)} batting first <i>(Auto-Inferred from Live Play — Toss Unverified)</i>"
         else:
-            toss_str = f"{esc(t_win)} won &amp; chose to <b><u>{esc(center['toss_decision']).upper()}</u></b>"
+            verb = "won Bat-Flip" if is_mens_bbl else "won"
+            toss_str = f"{esc(t_win)} {verb} &amp; chose to <b><u>{esc(center['toss_decision']).upper()}</u></b> (✅ Feed Verified)"
     else:
         toss_str = "Toss Delayed / Pending on Feed"
 
     audit_line = ""
     if t_win:
-        parts = []
-        lab_pick = m.get("toss_lab_pick") or ""
-        raw_pick = m.get("toss_lab_raw_pick") or lab_pick
-        stars_tag = m.get("toss_lab_stars") or ""
+        if is_inferred:
+            m["toss_lab_outcome"] = "UNVERIFIED"
+            m["multi_rule_outcomes"] = {}
+            audit_line = "\n🧪 <b>Toss Audit:</b> ⚪ <b>UNVERIFIED</b> <i>(Inferred from Batting — Not Counted in Stats)</i>"
+        else:
+            parts = []
+            lab_pick = m.get("toss_lab_pick") or ""
+            raw_pick = m.get("toss_lab_raw_pick") or lab_pick
+            stars_tag = m.get("toss_lab_stars") or ""
 
-        if lab_pick == "SKIP":
-            would_hit = _is_same_team(t_win, raw_pick, m) if raw_pick and raw_pick != "SKIP" else False
-            m["toss_lab_outcome"] = "SKIP_WOULD_HIT" if would_hit else "SKIP_SAVED"
-            skip_note = "🛡️ Saved Loss" if not would_hit else "⚪ Would-be Hit"
-            parts.append(f"🧪 <b>Toss Lab:</b> ⛔ SKIP ({skip_note})")
-        elif lab_pick:
-            lab_ok = _is_same_team(t_win, lab_pick, m)
-            if m.get("toss_lab_is_watch"):
-                m["toss_lab_outcome"] = "WATCH_HIT" if lab_ok else "WATCH_MISS"
-                parts.append(f"🧪 <b>Watch ({esc(lab_pick)}):</b> {'✅ HIT' if lab_ok else '❌ MISS'}")
-            else:
+            mr_picks = m.get("multi_rule_picks") or {}
+            mr_out = {}
+            mr_tags = []
+            for rk, rp in mr_picks.items():
+                if rk == "R1_RAW" or not rp:
+                    continue
+                if rp == "SKIP":
+                    raw_r = mr_picks.get("R1_RAW") or raw_pick
+                    wh = _is_same_team(t_win, raw_r, m) if raw_r and raw_r != "SKIP" else False
+                    mr_out[rk] = "SKIP_WOULD_HIT" if wh else "SKIP_SAVED"
+                    mr_tags.append(f"{rk.split('_')[0]}:⛔{'🛡️' if not wh else '⚪'}")
+                else:
+                    ok = _is_same_team(t_win, rp, m)
+                    mr_out[rk] = "HIT" if ok else "MISS"
+                    mr_tags.append(f"{rk.split('_')[0]}:{'✅' if ok else '❌'}")
+            m["multi_rule_outcomes"] = mr_out
+
+            if lab_pick == "SKIP":
+                would_hit = _is_same_team(t_win, raw_pick, m) if raw_pick and raw_pick != "SKIP" else False
+                m["toss_lab_outcome"] = "SKIP_WOULD_HIT" if would_hit else "SKIP_SAVED"
+                skip_note = "🛡️ Saved Loss" if not would_hit else "⚪ Would-be Hit"
+                parts.append(f"🧪 <b>Toss Lab:</b> ⛔ SKIP ({skip_note})")
+            elif lab_pick:
+                lab_ok = _is_same_team(t_win, lab_pick, m)
                 m["toss_lab_outcome"] = "HIT" if lab_ok else "MISS"
                 parts.append(f"🧪 <b>Toss Lab ({esc(lab_pick)}):</b> {'✅ HIT' if lab_ok else '❌ MISS'}")
 
-        fav_target = ai.get("favored_team") or m.get("pre_toss_fav") or ""
-        if fav_target:
-            fav_ok = _is_same_team(t_win, fav_target, m)
-            parts.append(f"🎯 <b>Match Fav ({esc(fav_target)}):</b> {'✅ HIT' if fav_ok else '❌ MISS'}")
+            fav_target = ai.get("favored_team") or m.get("pre_toss_fav") or ""
+            if fav_target:
+                fav_ok = _is_same_team(t_win, fav_target, m)
+                parts.append(f"🎯 <b>Match Fav ({esc(fav_target)}):</b> {'✅ HIT' if fav_ok else '❌ MISS'}")
 
-        if parts:
-            star_prefix = f" [{esc(stars_tag)}]" if stars_tag else ""
-            audit_line = f"\n" + " | ".join(parts) + star_prefix
+            if parts:
+                star_prefix = f" [{esc(stars_tag)}]" if stars_tag else ""
+                audit_line = "\n" + " | ".join(parts) + star_prefix
+            if mr_tags:
+                audit_line += f"\n📊 <b>Rule Audit ({esc(bucket)}):</b> " + " | ".join(mr_tags)
 
     if fmt == "TEST":
         return (
@@ -718,6 +840,7 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
             f"25 Ov   | {mid25:<4} | {mid25+7:<4}+ | {mid25-7:<4}-\n"
             f"50 Ov   | {adap_par:<4} | {adap_par+u_margin:<4}+ | {adap_par-u_margin:<4}-"
         )
+        sess_note = "নোট: অ্যাপের লাইন টার্গেটের ভেতর থাকলে ভ্যালু আছে; ৭.৫+ ওভারে হাই-সিওরিটি আপডেট আসবে।"
     elif fmt == "HUNDRED":
         pp25, mid50 = round(adap_par * 0.26), round(adap_par * 0.49)
         u_margin = 6
@@ -728,6 +851,18 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
             f"50 Balls | {mid50:<4} | {mid50+4:<4}+ | {mid50-4:<4}-\n"
             f"100 Ball | {adap_par:<4} | {adap_par+u_margin:<4}+ | {adap_par-u_margin:<4}-"
         )
+        sess_note = "নোট: অ্যাপের লাইন টার্গেটের ভেতর থাকলে ভ্যালু আছে; ১৫+ বলে হাই-সিওরিটি আপডেট আসবে।"
+    elif is_mens_bbl:
+        pp4, ov10 = round(adap_par * 0.20), round(adap_par * 0.47)
+        u_margin = 7
+        sess_tbl = (
+            f"Session  | Fair | UNDER | OVER\n"
+            f"---------+------+-------+------\n"
+            f"04 Ov PP | {pp4:<4} | {pp4+4:<4}+ | {pp4-4:<4}-\n"
+            f"10 Ov    | {ov10:<4} | {ov10+5:<4}+ | {ov10-5:<4}-\n"
+            f"20 Ov    | {adap_par:<4} | {adap_par+u_margin:<4}+ | {adap_par-u_margin:<4}-"
+        )
+        sess_note = "নোট (BBL Rules): ৪ ওভার PP + ২ ওভার Power Surge ধরে ক্যালকুলেটেড; ৩.৫+ ওভারে হাই-সিওরিটি কল আসবে।"
     else:
         pp6, ov10 = round(adap_par * 0.29), round(adap_par * 0.48)
         u_margin = 7
@@ -738,15 +873,17 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
             f"10 Ov   | {ov10:<4} | {ov10+5:<4}+ | {ov10-5:<4}-\n"
             f"20 Ov   | {adap_par:<4} | {adap_par+u_margin:<4}+ | {adap_par-u_margin:<4}-"
         )
+        sess_note = "নোট: অ্যাপের লাইন টার্গেটের ভেতর থাকলে ভ্যালু আছে; ৩.৫+ ওভারে হাই-সিওরিটি (৭০–৭৮%) আপডেট আসবে।"
 
     m["pre_session_fair"] = adap_par
     m["pre_session_under"] = adap_par + u_margin
     m["pre_session_over"] = max(1, adap_par - u_margin)
 
+    radar_hdr = "1ST INNINGS BBL SESSION RADAR" if is_mens_bbl else "1ST INNINGS SESSION RADAR"
     session_block = (
-        f"📈 <b><u>1ST INNINGS SESSION RADAR</u></b> <i>(Model Math • Conf: 58%)</i>\n"
+        f"📈 <b><u>{radar_hdr}</u></b> <i>(Model Math • Conf: 58%)</i>\n"
         f"<pre>{sess_tbl}</pre>\n"
-        f"<i>নোট: অ্যাপের লাইন টার্গেটের ভেতর থাকলে ভ্যালু আছে; ৩.৫+ ওভারে হাই-সিওরিটি (৭০–৭৮%) আপডেট আসবে।</i>"
+        f"<i>{sess_note}</i>"
     )
 
     tier = gate.get("tier", "DROP")
@@ -785,12 +922,14 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
     h_odds = "✅" if odds.get("odds_available") else "🟡"
     h_squad = "✅" if center.get("squad_ready") else "⚠️"
     h_ai = "✅" if ai.get("ai_ok") else "⚠️"
+    hdr_lbl = "CONFIRMED BAT-FLIP • MATCH SNIPER" if is_mens_bbl else "CONFIRMED TOSS • MATCH SNIPER"
+    toss_lbl = "Bat-Flip" if is_mens_bbl else "Toss"
 
     return (
         f"{_match_top_line(m)}\n"
-        f"🪙 <b><u>CONFIRMED TOSS • MATCH SNIPER</u></b>\n"
+        f"🪙 <b><u>{hdr_lbl}</u></b>\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"📢 <b>Toss:</b> {toss_str}{audit_line}\n"
+        f"📢 <b>{toss_lbl}:</b> {toss_str}{audit_line}\n"
         f"👥 <b>Squad Audit:</b> <i>{esc(ai['squad_audit'])}</i>\n"
         f"📊 <b>Odds:</b> {odds_str} | Model: {model_str}\n\n"
         f"🛡️ <b><u>3-GATE VERIFICATION</u></b>\n"
@@ -805,6 +944,7 @@ def format_post_toss_verdict(m: dict, center: dict, gate: dict, odds: dict, ai: 
 
 def format_session_alert(m: dict, inn1: dict, weather: dict, stage_title: str = "1ST INNINGS POWERPLAY REVIEW") -> str:
     fmt = m.get("format", "T20")
+    is_mens_bbl = bool(m.get("is_mens_bbl"))
     adap_par = compute_adaptive_par(m["par_score"], weather["dew_tag"], fmt)
     low_p, mid_p, high_p, accel_note = compute_dls_projection(inn1["runs"], inn1["wickets"], inn1["overs"], adap_par, fmt)
     bowled, _ = _overs_to_balls(inn1["overs"], fmt)
@@ -851,6 +991,9 @@ def format_session_alert(m: dict, inn1: dict, weather: dict, stage_title: str = 
         "proj_mid": mid_p,
         "adap_par": adap_par
     })
+
+    if is_mens_bbl and inn1["overs"] <= 10.0:
+        accel_note += " (মনে রেখো: ১০ ওভার পর ২-ওভার Power Surge বাকি আছে!)"
 
     bat_team = inn1["team"]
     bat_code = m["t1"] if (bat_team.lower() in m["t1"].lower() or m["t1"].lower() in bat_team.lower()) else m["t2"]
@@ -973,8 +1116,14 @@ def format_innings_break(m: dict, inn1: dict, odds: dict, weather: dict) -> tupl
             winner_line = f"⚖️ <b>LEAN: {esc(break_pick)}</b> (<code>{break_prob}%</code>) — <i>No New Bet</i>"
             box_html = f"<blockquote>⛔ <b><u>NO BREAK BET</u> (<code>0.0u</code>):</b> <i>{reason_txt} তবে পর্যাপ্ত EV ভ্যালু না থাকায় স্কিপ করা হলো।</i></blockquote>"
 
-    pp2_mid = round(target * (0.20 if fmt == "ODI" else (0.27 if fmt == "HUNDRED" else 0.30)))
-    pp2_lbl = "10-Over PP" if fmt == "ODI" else ("25-Ball PP" if fmt == "HUNDRED" else "6-Over PP")
+    if fmt == "ODI":
+        pp2_mid, pp2_lbl = round(target * 0.20), "10-Over PP"
+    elif fmt == "HUNDRED":
+        pp2_mid, pp2_lbl = round(target * 0.27), "25-Ball PP"
+    elif m.get("is_mens_bbl"):
+        pp2_mid, pp2_lbl = round(target * 0.21), "4-Over PP (BBL)"
+    else:
+        pp2_mid, pp2_lbl = round(target * 0.30), "6-Over PP"
 
     h_odds = "✅" if odds.get("odds_available") else "🟡"
     msg = (
@@ -1163,7 +1312,55 @@ def format_post_match_audit(m: dict, center: dict, ledger: dict) -> str:
     else:
         m["sniper_outcome"] = "NONE"
         m["sniper_profit"] = 0.0
-        call_line = "<i>No A+ Sniper Fired — Capital Protected on Drop</i>"
+        call_line = "<i>No Sniper Fired — Capital Protected</i>"
+
+    sess_lines = []
+    act_r = m.get("inn1_actual_runs")
+    if act_r is not None and m.get("format") != "TEST":
+        pf = m.get("pre_session_fair")
+        if pf is not None:
+            err = act_r - pf
+            sess_lines.append(f"• <b>1st Inn Par Audit:</b> Fair <code>{pf}</code> ➔ Actual <code>{act_r}</code> (<code>{err:+d}</code>)")
+        for b in (m.get("session_bets") or []):
+            if b.get("call") in ("UNDER", "OVER") and b.get("line") is not None:
+                hit = (act_r < float(b["line"])) if b["call"] == "UNDER" else (act_r > float(b["line"]))
+                sess_lines.append(f"• <b>Live Bet:</b> <code>BET {b['call']} {b['line']}</code> ➔ {'✅ HIT' if hit else '❌ MISS'}")
+
+    bucket, _, is_mens_bbl = _resolve_bucket(m)
+    t_out = m.get("toss_lab_outcome") or ""
+    if t_out == "UNVERIFIED":
+        toss_audit_txt = "• <b>Toss Data:</b> ⚪ Unverified (Inferred — Excluded from Stats)"
+    elif t_out:
+        t_lbl = "Bat-Flip" if is_mens_bbl else "Toss"
+        mr_out = m.get("multi_rule_outcomes") or {}
+        mr_str = " | ".join(
+            f"{k.split('_')[0]}:{'✅' if v=='HIT' else ('❌' if v=='MISS' else '⛔')}"
+            for k, v in mr_out.items()
+        )
+        toss_audit_txt = f"• <b>{t_lbl} ({esc(bucket)}):</b> Winner <code>{esc(m.get('actual_toss_winner', 'TBA'))}</code> | {mr_str or esc(t_out)}"
+    else:
+        toss_audit_txt = ""
+
+    extra_block = ""
+    if sess_lines or toss_audit_txt:
+        extra_items = sess_lines + ([toss_audit_txt] if toss_audit_txt else [])
+        extra_block = "\n\n<b><u>SESSION &amp; TOSS AUDIT</u></b>\n" + "\n".join(extra_items)
+
+    m["telemetry_snapshot"] = {
+        "bucket": bucket,
+        "venue": m.get("venue"),
+        "roof_status": m.get("roof_status", "OPEN"),
+        "local_slot": m.get("local_slot"),
+        "dew_spread": m.get("toss_lab_dew"),
+        "wind_kmh": m.get("toss_lab_wind"),
+        "true_home": m.get("true_home_team"),
+        "toss_verified": bool(m.get("toss_verified")),
+        "toss_winner": m.get("actual_toss_winner"),
+        "multi_rule_outcomes": m.get("multi_rule_outcomes") or {},
+        "inn1_actual": act_r,
+        "pre_fair": m.get("pre_session_fair"),
+        "sniper_outcome": m.get("sniper_outcome")
+    }
 
     total_settled = ledger["wins"] + ledger["losses"]
     acc = round((ledger["wins"] / total_settled) * 100.0, 1) if total_settled > 0 else 100.0
@@ -1171,88 +1368,97 @@ def format_post_match_audit(m: dict, center: dict, ledger: dict) -> str:
 
     return (
         f"{_match_top_line(m)}\n"
-        f"🏁 <b><u>MATCH ENDED • A+ SNIPER REVIEW</u></b>\n"
+        f"🏁 <b><u>MATCH ENDED • FULL SYSTEM AUDIT</u></b>\n"
         f"🏆 <b>Result:</b> <i>{esc(status)}</i>\n"
         f"📊 {score_line}\n\n"
         f"<b><u>SNIPER CALLS</u></b>\n"
-        f"{call_line}\n\n"
+        f"{call_line}{extra_block}\n\n"
         f"<blockquote>📈 <b><u>RECORD:</u></b> <code>{ledger['wins']}W - {ledger['losses']}L</code> | <b>Accuracy:</b> <code>{acc}%</code> | <b>Net:</b> <code>{net_sign}{ledger['net_units']:.2f}u</code> <i>(Capital Saved on <code>{ledger['dropped']}</code> Dropped Games)</i></blockquote>"
     )
 
 
-# ==================== FRESH 0/30 OOS TRACKER & 5:55 AM DAILY RECAP ====================
+# ==================== ISOLATED BUCKET TRACKERS & 5:55 AM DAILY RECAP ====================
 
 def ensure_oos_tracker(state: dict) -> dict:
     oos = state.setdefault("oos_tracker", {})
     defaults = {
-        "target": OOS_TARGET_MATCHES,
+        "target": INTL_TARGET_MATCHES,
         "played_hits": 0,
         "played_total": 0,
-        "intl_hits": 0,
-        "intl_total": 0,
-        "league_hits": 0,
-        "league_total": 0,
-        "a_plus_hits": 0,
-        "a_plus_total": 0,
-        "watch_hits": 0,
-        "watch_total": 0,
-        "skip_saved": 0,
-        "skip_would_hit": 0,
         "session_bet_hits": 0,
         "session_bet_total": 0,
-        "by_cat": {},
         "counted_toss_ids": [],
         "counted_session_ids": []
     }
     for k, v in defaults.items():
         oos.setdefault(k, v)
+    state.setdefault("bucket_trackers", {})
+    state.setdefault("team_flip_stats", {})
     return oos
 
 
+def _ensure_bucket(state: dict, bucket: str) -> dict:
+    bt = state.setdefault("bucket_trackers", {})
+    target = INTL_TARGET_MATCHES if bucket == "INTL" else LEAGUE_TARGET_MATCHES
+    b = bt.setdefault(bucket, {
+        "target": target,
+        "verified_matches": 0,
+        "primary_hits": 0,
+        "primary_total": 0,
+        "skip_saved": 0,
+        "skip_would_hit": 0,
+        "rules": {}
+    })
+    b.setdefault("rules", {})
+    return b
+
+
 def update_oos_toss_tracker(state: dict, m: dict) -> bool:
+    """Verified বাস্তব টস হলেই আলাদা বাকেট (INTL / BBL / Other Leagues) ও টিম ফ্লিপ স্ট্রিক আপডেট করে।"""
     outcome = m.get("toss_lab_outcome")
     mid = str(m.get("match_id") or "")
-    if not outcome or not mid:
+    if not outcome or outcome == "UNVERIFIED" or not m.get("toss_verified") or not mid:
         return False
+
     oos = ensure_oos_tracker(state)
     if mid in oos["counted_toss_ids"]:
         return False
 
-    cat = m.get("toss_lab_cat") or "UNKNOWN"
-    is_league = bool(m.get("toss_lab_is_league"))
-    is_a_plus = (m.get("toss_lab_tier") == "A+")
-
-    oos["by_cat"].setdefault(cat, [0, 0])
-    oos["by_cat"][cat][1] += 1
+    bucket, _, _ = _resolve_bucket(m)
+    b = _ensure_bucket(state, bucket)
+    b["verified_matches"] += 1
 
     if outcome in ("HIT", "MISS"):
-        hit_i = 1 if outcome == "HIT" else 0
-        oos["by_cat"][cat][0] += hit_i
+        h = 1 if outcome == "HIT" else 0
+        b["primary_total"] += 1
+        b["primary_hits"] += h
         oos["played_total"] += 1
-        oos["played_hits"] += hit_i
-        if is_league:
-            oos["league_total"] += 1
-            oos["league_hits"] += hit_i
-        else:
-            oos["intl_total"] += 1
-            oos["intl_hits"] += hit_i
-        if is_a_plus:
-            oos["a_plus_total"] += 1
-            oos["a_plus_hits"] += hit_i
-    elif outcome in ("WATCH_HIT", "WATCH_MISS"):
-        hit_i = 1 if outcome == "WATCH_HIT" else 0
-        oos["by_cat"][cat][0] += hit_i
-        oos["watch_total"] += 1
-        oos["watch_hits"] += hit_i
+        oos["played_hits"] += h
     elif outcome == "SKIP_SAVED":
-        oos["skip_saved"] += 1
+        b["skip_saved"] += 1
     elif outcome == "SKIP_WOULD_HIT":
-        oos["by_cat"][cat][0] += 1
-        oos["skip_would_hit"] += 1
+        b["skip_would_hit"] += 1
+
+    for rk, rv in (m.get("multi_rule_outcomes") or {}).items():
+        if rv in ("HIT", "MISS"):
+            b["rules"].setdefault(rk, [0, 0])
+            b["rules"][rk][1] += 1
+            if rv == "HIT":
+                b["rules"][rk][0] += 1
+
+    t1, t2 = m.get("t1"), m.get("t2")
+    act = m.get("actual_toss_winner") or ""
+    if t1 and t2 and act:
+        tfs = state.setdefault("team_flip_stats", {})
+        for tc in (t1, t2):
+            tfs.setdefault(tc, [0, 0])
+            tfs[tc][1] += 1
+            if _is_same_team(act, tc, m):
+                tfs[tc][0] += 1
 
     oos["counted_toss_ids"].append(mid)
-    if len(oos["counted_toss_ids"]) > 150:
-        oos["counted_toss_ids"] = oos["counted_toss_ids"][-150:]
+    if len(oos["counted_toss_ids"]) > 200:
+        oos["counted_toss_ids"] = oos["counted_toss_ids"][-200:]
     return True
 
 
@@ -1278,17 +1484,17 @@ def update_oos_session_tracker(state: dict, m: dict) -> bool:
         changed = True
 
     oos["counted_session_ids"].append(mid)
-    if len(oos["counted_session_ids"]) > 150:
-        oos["counted_session_ids"] = oos["counted_session_ids"][-150:]
+    if len(oos["counted_session_ids"]) > 200:
+        oos["counted_session_ids"] = oos["counted_session_ids"][-200:]
     return changed
 
 
 def build_daily_audit_data(cycle_date: str, matches: list) -> dict:
     toss_rows = []
     played_h = played_t = 0
-    watch_h = watch_t = 0
-    skip_saved = skip_would = 0
+    skip_saved = skip_would = unverified_cnt = 0
     intl_cnt = league_cnt = 0
+    bucket_counts = {}
 
     fav_h = fav_t = 0
     sniper_fired = sniper_w = sniper_l = manual_cnt = dip_cnt = drop_cnt = 0
@@ -1302,7 +1508,8 @@ def build_daily_audit_data(cycle_date: str, matches: list) -> dict:
     no_odds_cnt = no_xi_cnt = 0
 
     for m in matches:
-        is_lg = bool(m.get("toss_lab_is_league"))
+        bucket, is_lg, _ = _resolve_bucket(m)
+        bucket_counts[bucket] = bucket_counts.get(bucket, 0) + 1
         if is_lg:
             league_cnt += 1
         else:
@@ -1316,33 +1523,28 @@ def build_daily_audit_data(cycle_date: str, matches: list) -> dict:
 
         t_out = m.get("toss_lab_outcome")
         if t_out:
-            pick = m.get("toss_lab_pick") or ""
-            raw_pick = m.get("toss_lab_raw_pick") or pick
-            act_toss = m.get("actual_toss_winner") or ""
-            stars = m.get("toss_lab_stars") or m.get("toss_lab_tier") or ""
-            if t_out in ("HIT", "MISS"):
+            if t_out == "UNVERIFIED":
+                unverified_cnt += 1
+            elif t_out in ("HIT", "MISS"):
                 played_t += 1
                 if t_out == "HIT":
                     played_h += 1
-            elif t_out in ("WATCH_HIT", "WATCH_MISS"):
-                watch_t += 1
-                if t_out == "WATCH_HIT":
-                    watch_h += 1
             elif t_out == "SKIP_SAVED":
                 skip_saved += 1
             elif t_out == "SKIP_WOULD_HIT":
                 skip_would += 1
 
             toss_rows.append({
+                "bucket": bucket,
                 "match": f"{m['t1']} vs {m['t2']} ({m.get('format', 'T20')})",
-                "stars": stars,
-                "pick": pick,
-                "raw_pick": raw_pick,
-                "actual": act_toss,
+                "local_slot": m.get("local_slot", ""),
+                "pick": m.get("toss_lab_pick") or "",
+                "raw_pick": m.get("toss_lab_raw_pick") or "",
+                "actual": m.get("actual_toss_winner") or "",
                 "outcome": t_out,
-                "is_league": is_lg,
+                "multi_rule_outcomes": m.get("multi_rule_outcomes") or {},
                 "dew": m.get("toss_lab_dew"),
-                "swing": m.get("toss_lab_swing")
+                "wind": m.get("toss_lab_wind")
             })
 
         if m.get("match_fav_won") is not None:
@@ -1395,6 +1597,7 @@ def build_daily_audit_data(cycle_date: str, matches: list) -> dict:
                     })
 
             session_rows.append({
+                "bucket": bucket,
                 "match": f"{m['t1']} vs {m['t2']}",
                 "fmt": m.get("format", "T20"),
                 "venue": m.get("venue", ""),
@@ -1418,13 +1621,15 @@ def build_daily_audit_data(cycle_date: str, matches: list) -> dict:
         "total_matches": len(matches),
         "intl_cnt": intl_cnt,
         "league_cnt": league_cnt,
+        "bucket_counts": bucket_counts,
         "toss_rows": toss_rows,
         "played_h": played_h,
         "played_t": played_t,
-        "watch_h": watch_h,
-        "watch_t": watch_t,
+        "watch_h": 0,
+        "watch_t": 0,
         "skip_saved": skip_saved,
         "skip_would": skip_would,
+        "unverified_cnt": unverified_cnt,
         "fav_h": fav_h,
         "fav_t": fav_t,
         "sniper_fired": sniper_fired,
@@ -1447,43 +1652,36 @@ def build_daily_audit_data(cycle_date: str, matches: list) -> dict:
     }
 
 
-def format_daily_audit_summary(audit: dict, oos: dict, executive_note: str = "") -> str:
+def format_daily_audit_summary(audit: dict, oos: dict, bucket_trackers: dict = None, executive_note: str = "") -> str:
     cdate = audit["cycle_date"]
     tot_m = audit["total_matches"]
+    b_str = " • ".join(f"{k}: {v}" for k, v in (audit.get("bucket_counts") or {}).items()) or "None"
     lines = [
         f"📊 <b><u>DAILY AUDIT SUMMARY</u> • <code>{esc(cdate)}</code></b>",
-        f"Cycle: <code>06:10 AM ➔ 05:55 AM BDT</code> | Matches: <code>{tot_m}</code> <i>(Intl: {audit['intl_cnt']} • League: {audit['league_cnt']})</i>\n"
+        f"Cycle: <code>06:10 AM ➔ 05:55 AM BDT</code> | Matches: <code>{tot_m}</code> <i>({esc(b_str)})</i>\n"
     ]
 
-    # 1. Toss Lab
     p_acc = round((audit["played_h"] / audit["played_t"]) * 100.0, 1) if audit["played_t"] else 0.0
-    lines.append(f"🪙 <b><u>1. TOSS LAB SCORECARD</u></b> <i>(Played: <code>{audit['played_h']}/{audit['played_t']}</code> • <code>{p_acc}%</code>)</i>")
+    lines.append(f"🪙 <b><u>1. TOSS &amp; BAT-FLIP SCORECARD</u></b> <i>(Verified Played: <code>{audit['played_h']}/{audit['played_t']}</code> • <code>{p_acc}%</code>)</i>")
     if audit["toss_rows"]:
         for r in audit["toss_rows"]:
             out = r["outcome"]
-            if out == "HIT":
-                badge = "✅ HIT"
-                detail = f"Pick: <b>{esc(r['pick'])}</b> | Act: {esc(r['actual'])}"
-            elif out == "MISS":
-                badge = "❌ MISS"
-                detail = f"Pick: <b>{esc(r['pick'])}</b> | Act: {esc(r['actual'])}"
-            elif out == "WATCH_HIT":
-                badge = "✅ WATCH HIT"
-                detail = f"Watch: <b>{esc(r['pick'])}</b> | Act: {esc(r['actual'])}"
-            elif out == "WATCH_MISS":
-                badge = "❌ WATCH MISS"
-                detail = f"Watch: <b>{esc(r['pick'])}</b> | Act: {esc(r['actual'])}"
+            b_tag = r["bucket"]
+            mr = r.get("multi_rule_outcomes") or {}
+            mr_txt = " | ".join(f"{k.split('_')[0]}:{'✅' if v=='HIT' else ('❌' if v=='MISS' else '⛔')}" for k, v in mr.items())
+            if out == "UNVERIFIED":
+                lines.append(f"• [{esc(b_tag)}] {esc(r['match'])} ➔ ⚪ <b>UNVERIFIED (Inferred)</b>")
             elif out == "SKIP_SAVED":
-                badge = "🛡️ SAVED LOSS"
-                detail = f"Skipped ({esc(r['raw_pick'])}) | Act: {esc(r['actual'])}"
+                lines.append(f"• [{esc(b_tag)}] {esc(r['match'])} ➔ ⛔ SKIP <b>🛡️ SAVED LOSS</b> (Act: {esc(r['actual'])})")
+            elif out == "SKIP_WOULD_HIT":
+                lines.append(f"• [{esc(b_tag)}] {esc(r['match'])} ➔ ⛔ SKIP <b>⚪ Would Hit</b> (Act: {esc(r['actual'])})")
             else:
-                badge = "⚪ SKIP (Would Hit)"
-                detail = f"Skipped ({esc(r['raw_pick'])}) | Act: {esc(r['actual'])}"
-            lines.append(f"• {esc(r['match'])} <code>[{esc(r['stars'])}]</code> ➔ {detail} <b>{badge}</b>")
+                icon = "✅ HIT" if out == "HIT" else "❌ MISS"
+                extra = f" [{mr_txt}]" if mr_txt else ""
+                lines.append(f"• [{esc(b_tag)}] {esc(r['match'])} ➔ Pick: <b>{esc(r['pick'])}</b> | Act: {esc(r['actual'])} <b>{icon}</b>{extra}")
     else:
-        lines.append("• <i>এই সাইকেলে কোনো সেটেলড টস রেকর্ড হয়নি।</i>")
+        lines.append("• <i>এই সাইকেলে কোনো ভেরিফায়েড টস রেকর্ড হয়নি।</i>")
 
-    # 2. Match Winner & Sniper
     fav_pct = round((audit["fav_h"] / audit["fav_t"]) * 100.0, 1) if audit["fav_t"] else 0.0
     net_s = "+" if audit["day_net_u"] >= 0 else ""
     lines.append(
@@ -1493,20 +1691,15 @@ def format_daily_audit_summary(audit: dict, oos: dict, executive_note: str = "")
         f"• <b>Manual Checks:</b> <code>{audit['manual_cnt']}</code> | <b>Dip Watch:</b> <code>{audit['dip_cnt']}</code> | <b>Dropped:</b> <code>{audit['drop_cnt']}</code>"
     )
 
-    # 3. 1st Innings Session & Bet UNDER/OVER Audit
     sb_pct = round((audit["sbet_h"] / audit["sbet_t"]) * 100.0, 1) if audit["sbet_t"] else 0.0
     lines.append(f"\n🏏 <b><u>3. 1ST INNINGS BET UNDER/OVER &amp; SESSION AUDIT</u></b>")
     if audit["session_rows"]:
         for sr in audit["session_rows"]:
             ov_tag = "50 Ov" if sr["fmt"] == "ODI" else ("100B" if sr["fmt"] == "HUNDRED" else "20 Ov")
-            bet_parts = []
-            for b in sr["bets"]:
-                b_icon = "✅ HIT" if b["hit"] else "❌ MISS"
-                bet_parts.append(f"BET {b['call']} {b['line']} {b_icon}")
+            bet_parts = [f"BET {b['call']} {b['line']} {'✅ HIT' if b['hit'] else '❌ MISS'}" for b in sr["bets"]]
             if bet_parts:
-                bet_str = " | ".join(bet_parts)
                 err_str = f" (Fair {sr['fair']}, {sr['err']:+d})" if sr["fair"] is not None else ""
-                lines.append(f"• {esc(sr['match'])} ({ov_tag}): <b>{bet_str}</b> ➔ Actual: <code>{sr['actual']}</code>{err_str}")
+                lines.append(f"• {esc(sr['match'])} ({ov_tag}): <b>{' | '.join(bet_parts)}</b> ➔ Actual: <code>{sr['actual']}</code>{err_str}")
             elif sr["fair"] is not None:
                 band_icon = "✅ Band" if sr["in_band"] else "❌ Out"
                 lines.append(
@@ -1525,26 +1718,29 @@ def format_daily_audit_summary(audit: dict, oos: dict, executive_note: str = "")
         c_pct = round((audit["chase_h"] / audit["chase_t"]) * 100.0, 1)
         lines.append(f"• <b>2nd Inn Chase Read:</b> <code>{audit['chase_h']}/{audit['chase_t']}</code> (<code>{c_pct}%</code>)")
 
-    # 4. Fresh 0/30 Out-of-Sample Tracker
-    oos_p_t = int(oos.get("played_total", 0))
-    oos_p_h = int(oos.get("played_hits", 0))
-    oos_p_acc = round((oos_p_h / oos_p_t) * 100.0, 1) if oos_p_t else 0.0
-    oos_a_t = int(oos.get("a_plus_total", 0))
-    oos_a_h = int(oos.get("a_plus_hits", 0))
-    oos_a_acc = round((oos_a_h / oos_a_t) * 100.0, 1) if oos_a_t else 0.0
+    bt = bucket_trackers or {}
+    lines.append(f"\n📈 <b><u>ISOLATED BUCKET TEST TRACKERS</u></b>")
+    if bt:
+        for bname in sorted(bt.keys()):
+            bd = bt[bname]
+            pt, ph = bd.get("primary_total", 0), bd.get("primary_hits", 0)
+            p_pct = round((ph / pt) * 100.0, 1) if pt else 0.0
+            r_parts = []
+            for rk, (rh, rt) in sorted((bd.get("rules") or {}).items()):
+                rp = round((rh / rt) * 100.0, 1) if rt else 0.0
+                r_parts.append(f"{rk.split('_')[0]}: <code>{rh}/{rt}</code> ({rp}%)")
+            r_line = (" | " + " • ".join(r_parts)) if r_parts else ""
+            lines.append(
+                f"• <b>{esc(bname)}</b> (<code>{bd.get('verified_matches', 0)}/{bd.get('target', 15)}</code>): "
+                f"Primary <code>{ph}/{pt}</code> (<code>{p_pct}%</code>) | SKIP Saved <code>{bd.get('skip_saved', 0)}</code>{r_line}"
+            )
+    else:
+        lines.append("• <i>ফ্রেশ বাকেট কাউন্টার সবে শুরু হয়েছে।</i>")
+
     oos_sb_t = int(oos.get("session_bet_total", 0))
     oos_sb_h = int(oos.get("session_bet_hits", 0))
     oos_sb_acc = round((oos_sb_h / oos_sb_t) * 100.0, 1) if oos_sb_t else 0.0
-    target_n = int(oos.get("target", OOS_TARGET_MATCHES))
-
-    lines.append(
-        f"\n📈 <b><u>FRESH OUT-OF-SAMPLE TRACKER</u> (<code>{oos_p_t} / {target_n}</code> Matches)</b>\n"
-        f"• <b>Played Toss Lab:</b> <code>{oos_p_h}/{oos_p_t}</code> (<code>{oos_p_acc}%</code>) | "
-        f"<b>5★ A+ Only:</b> <code>{oos_a_h}/{oos_a_t}</code> (<code>{oos_a_acc}%</code>)\n"
-        f"• <b>2★ Watch:</b> <code>{oos.get('watch_hits', 0)}/{oos.get('watch_total', 0)}</code> | "
-        f"<b>⛔ SKIP Saved:</b> <code>{oos.get('skip_saved', 0)}</code> Losses (Would Hit: <code>{oos.get('skip_would_hit', 0)}</code>)\n"
-        f"• <b>Session Bet UNDER/OVER:</b> <code>{oos_sb_h}/{oos_sb_t}</code> (<code>{oos_sb_acc}%</code>)"
-    )
+    lines.append(f"• <b>Cumulative Session UNDER/OVER:</b> <code>{oos_sb_h}/{oos_sb_t}</code> (<code>{oos_sb_acc}%</code>)")
 
     if executive_note:
         lines.append(f"\n<blockquote>📝 <b><u>AI EXECUTIVE NOTE:</u></b>\n<i>{esc(executive_note)}</i></blockquote>")
@@ -1552,22 +1748,22 @@ def format_daily_audit_summary(audit: dict, oos: dict, executive_note: str = "")
     return "\n".join(lines)
 
 
-def format_ai_improvement_brief(cycle_date: str, brief: dict, oos: dict) -> str:
-    oos_p_t = int(oos.get("played_total", 0))
-    target_n = int(oos.get("target", OOS_TARGET_MATCHES))
-    rem = max(0, target_n - oos_p_t)
+def format_ai_improvement_brief(cycle_date: str, brief: dict, oos: dict, bucket_trackers: dict = None) -> str:
+    bt = bucket_trackers or {}
+    intl_p = (bt.get("INTL") or {}).get("verified_matches", 0)
+    bbl_p = (bt.get("BBL") or {}).get("verified_matches", 0)
     h_ai = "✅" if brief.get("ai_ok") else "⚠️"
 
     return (
         f"🧠 <b><u>AI DAILY IMPROVEMENT BRIEF</u> • <code>{esc(cycle_date)}</code></b>\n"
-        f"<i>(30-Match Master Review অটো-লগ • Progress: <code>{oos_p_t}/{target_n}</code> • বাকি <code>{rem}</code> ম্যাচ)</i>\n\n"
-        f"🪙 <b><u>1. TOSS LAB IMPROVEMENT (Rules &amp; Stars)</u></b>\n"
+        f"<i>(Isolated Master Review অটো-লগ • INTL: <code>{intl_p}/{INTL_TARGET_MATCHES}</code> • BBL: <code>{bbl_p}/{LEAGUE_TARGET_MATCHES}</code>)</i>\n\n"
+        f"🪙 <b><u>1. TOSS &amp; BBL BAT-FLIP IMPROVEMENT</u></b>\n"
         f"• {esc(brief.get('toss_improvement', 'পর্যাপ্ত নতুন টস ডেটা নেই।'))}\n\n"
-        f"🎯 <b><u>2. MATCH WINNER &amp; SNIPER (Odds &amp; EV)</u></b>\n"
+        f"🎯 <b><u>2. MATCH WINNER &amp; SNIPER (AU Odds &amp; EV)</u></b>\n"
         f"• {esc(brief.get('match_sniper_improvement', 'মার্কেট অডস ও EV লগ করা হয়েছে।'))}\n\n"
         f"🏏 <b><u>3. SESSION BET UNDER/OVER &amp; BATTING PAR</u></b>\n"
         f"• {esc(brief.get('session_bet_improvement', 'সেশন ও পিচ পার স্কোর স্বাভাবিক আছে।'))}\n\n"
-        f"⚙️ <b><u>4. CODE &amp; API HEALTH DIAGNOSTIC</u></b>\n"
+        f"⚙️ <b><u>4. CODE, WIND/ROOF &amp; API DIAGNOSTIC</u></b>\n"
         f"• {esc(brief.get('code_api_diagnostic', 'API ও শিডিউল সিস্টেম স্বাভাবিক চলেছে।'))}\n\n"
         f"<blockquote>📌 <b><u>VERDICT FOR TOMORROW:</u></b> <i>{esc(brief.get('verdict', 'রুল লক রেখে আরও নতুন ম্যাচের ডেটা সংগ্রহ চালু রাখো।'))}</i></blockquote>\n"
         f"Brief Engine: AI {h_ai}"
