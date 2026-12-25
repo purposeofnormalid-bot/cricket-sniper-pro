@@ -35,7 +35,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 25, 23:30 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -53,7 +53,33 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "league_bucket": "INTL",
+      "is_league": false,
+      "is_mens_bbl": false,
+      "roof_status": "OPEN",
+      "true_home_team": "AUS",
+      "local_toss_hm": "10:00 AM",
+      "local_toss_24": "10:00",
+      "local_toss_hour": 10.0,
+      "local_tz": "AEDT",
+      "local_slot": "DAY",
+      "pre_toss_fav": "AUS",
+      "pre_toss_prob": 52.0,
+      "toss_lab_is_league": false,
+      "toss_lab_dew": 5.9,
+      "toss_lab_swing": 2.5,
+      "toss_lab_wind": 18.5,
+      "toss_lab_raw_pick": "NZ",
+      "toss_lab_is_watch": false,
+      "toss_lab_pick": "NZ",
+      "toss_lab_cat": "INTL_DAY",
+      "toss_lab_stars": "⭐⭐⭐⭐⭐ DAY Active",
+      "toss_lab_tier": "A+",
+      "multi_rule_picks": {
+        "R1_LOCAL": "NZ",
+        "R2_SWING": "NZ"
+      }
     }
   ],
   "history": {
@@ -6128,5 +6154,7 @@
       "167501",
       "151657"
     ]
-  }
+  },
+  "bucket_trackers": {},
+  "team_flip_stats": {}
 }
