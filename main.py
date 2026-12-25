@@ -8,7 +8,9 @@ from config import LOCAL_TZ, STATE_FILE
 from data_fetchers import (
     fetch_todays_matches, fetch_match_center,
     fetch_weather_dew, fetch_market_odds, _pair_key,
-    is_allowed_tier1_match, get_sync_cycle_window
+    is_allowed_tier1_match, get_sync_cycle_window,
+    detect_league_bucket, detect_roof_status, detect_true_home_team,
+    compute_local_stadium_time
 )
 from ai_analyst import analyze_match_with_ai, generate_daily_improvement_brief
 from sniper_engine import (
@@ -61,6 +63,40 @@ def load_state() -> dict:
 def save_state(state: dict):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
+
+
+def _enrich_match_metadata(m: dict) -> bool:
+    """পুরোনো state.json থেকে আসা ক্যারি-ওভার ম্যাচে নতুন বাকেট/লোকাল টাইম/হোম-টিম/রুফ ফিল্ড যোগ করে।"""
+    changed = False
+    if "league_bucket" not in m:
+        b, is_lg, is_bbl = detect_league_bucket(
+            m.get("series", ""), m.get("desc", ""), m.get("t1_full", ""), m.get("t2_full", ""), bool(m.get("is_womens"))
+        )
+        m["league_bucket"] = b
+        m["is_league"] = is_lg
+        m["is_mens_bbl"] = is_bbl
+        changed = True
+    if "roof_status" not in m:
+        m["roof_status"] = detect_roof_status(m.get("venue", ""))
+        changed = True
+    if "true_home_team" not in m:
+        m["true_home_team"] = detect_true_home_team(
+            m.get("venue", ""), m.get("t1", ""), m.get("t2", ""),
+            m.get("t1_full", ""), m.get("t2_full", ""), m.get("league_bucket", "INTL")
+        )
+        changed = True
+    if "local_slot" not in m and m.get("toss_ts"):
+        lm = compute_local_stadium_time(
+            int(m["toss_ts"]), m.get("venue", ""), float(m.get("lat", 0.0) or 0.0),
+            float(m.get("lon", 0.0) or 0.0), m.get("format", "T20")
+        )
+        m["local_toss_hm"] = lm["local_hm"]
+        m["local_toss_24"] = lm["local_24"]
+        m["local_toss_hour"] = lm["local_hour"]
+        m["local_tz"] = lm["local_tz"]
+        m["local_slot"] = lm["local_slot"]
+        changed = True
+    return changed
 
 
 def _match_sig(m: dict) -> tuple:
@@ -168,14 +204,17 @@ def _send_daily_two_part_recap(state: dict, recap_date: str) -> bool:
         update_oos_toss_tracker(state, m)
         update_oos_session_tracker(state, m)
 
+    bt = state.get("bucket_trackers", {})
     audit = build_daily_audit_data(recap_date, matches)
-    brief = generate_daily_improvement_brief(recap_date, audit, oos)
+    brief = generate_daily_improvement_brief(recap_date, audit, oos, bucket_trackers=bt)
 
-    msg_summary = format_daily_audit_summary(audit, oos, executive_note=brief.get("executive_note", ""))
+    msg_summary = format_daily_audit_summary(
+        audit, oos, bucket_trackers=bt, executive_note=brief.get("executive_note", "")
+    )
     ok1 = send_telegram(msg_summary)
     if ok1:
         time.sleep(1.5)
-        msg_brief = format_ai_improvement_brief(recap_date, brief, oos)
+        msg_brief = format_ai_improvement_brief(recap_date, brief, oos, bucket_trackers=bt)
         send_telegram(msg_brief)
         state["recap_sent_date"] = recap_date
         print(f"[Daily Recap • {recap_date}] Sent 2-part Audit Summary + AI Improvement Brief.")
@@ -184,9 +223,11 @@ def _send_daily_two_part_recap(state: dict, recap_date: str) -> bool:
 
 
 def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> bool:
-    changed = False
+    changed = _enrich_match_metadata(m)
     fmt = m.get("format", "T20")
     is_test = (fmt == "TEST")
+    prefer_au = m.get("league_bucket") in ("BBL", "WBBL")
+    roof_st = m.get("roof_status", "OPEN")
     start_ts = m["start_ts"]
     toss_ts = m["toss_ts"]
     pre_toss_ts = m["pre_toss_ts"]
@@ -197,9 +238,12 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
             m["pre_toss_sent"] = True
             changed = True
         elif pre_toss_ts <= now_ts:
-            print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: PRE_TOSS")
-            weather = fetch_weather_dew(m["lat"], m["lon"], start_ts, is_test=is_test)
-            odds_now = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True, expected_start_ts=start_ts)
+            print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt} • {m.get('league_bucket')}) -> Stage: PRE_TOSS")
+            weather = fetch_weather_dew(m["lat"], m["lon"], start_ts, is_test=is_test, roof_status=roof_st)
+            odds_now = fetch_market_odds(
+                m["t1_full"], m["t2_full"], include_odds_api=True,
+                expected_start_ts=start_ts, prefer_au=prefer_au
+            )
             if odds_now.get("odds_available"):
                 m["pre_toss_t1_odds"] = odds_now["t1_odds"]
                 m["pre_toss_t2_odds"] = odds_now["t2_odds"]
@@ -212,7 +256,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
             ai_data = analyze_match_with_ai(m, weather, stage="PRE_TOSS", market_flow_str=flow_str)
             m["pre_toss_fav"] = ai_data["favored_team"]
             m["pre_toss_prob"] = ai_data["base_win_prob"]
-            msg = format_pre_toss_blueprint(m, weather, ai_data)
+            msg = format_pre_toss_blueprint(m, weather, ai_data, flip_stats=state.get("team_flip_stats", {}))
             if send_telegram(msg):
                 m["pre_toss_sent"] = True
                 changed = True
@@ -301,9 +345,12 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
             print(f"[Toss Wait] {m['t1']} vs {m['t2']} ({fmt}) — Waiting for real toss confirmation.")
             return changed
 
-        print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_TOSS (real=True)")
-        weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=is_test)
-        odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True, expected_start_ts=start_ts)
+        print(f"[Sniper Active] {m['t1']} vs {m['t2']} ({fmt}) -> Stage: POST_TOSS (inferred={bool(center.get('toss_inferred'))})")
+        weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=is_test, roof_status=roof_st)
+        odds_data = fetch_market_odds(
+            m["t1_full"], m["t2_full"], include_odds_api=True,
+            expected_start_ts=start_ts, prefer_au=prefer_au
+        )
 
         if not odds_data.get("odds_available"):
             bk_o1 = m.get("pre_toss_t1_odds") or m.get("open_t1_odds")
@@ -346,7 +393,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
     if is_test:
         completed_inns = max(0, len(innings) - 1)
         if completed_inns > int(m.get("test_innings_notified", 0)):
-            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=True)
+            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=True, roof_status=roof_st)
             ev_title = "4TH INNINGS TARGET SET" if completed_inns == 3 else f"INNINGS {completed_inns} COMPLETE • LEAD UPDATE"
             msg = format_test_update(m, center, weather, ev_title)
             if send_telegram(msg):
@@ -356,7 +403,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 changed = True
 
         if "stumps" in status_low and m.get("test_last_stumps_date") != today_str:
-            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=True)
+            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, is_test=True, roof_status=roof_st)
             msg = format_test_update(m, center, weather, f"STUMPS REVIEW ({today_str})")
             if send_telegram(msg):
                 m["test_last_stumps_date"] = today_str
@@ -371,7 +418,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 m["session_sent"] = True
                 changed = True
             elif 7.5 <= inn1["overs"] <= 22.0 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
-                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
+                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, roof_status=roof_st)
                 msg = format_session_alert(m, inn1, weather, stage_title="1ST INNINGS POWERPLAY (10 OV)")
                 if send_telegram(msg):
                     m["session_sent"] = True
@@ -383,7 +430,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 m["mid_session_sent"] = True
                 changed = True
             elif 23.0 <= inn1["overs"] <= 40.0 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
-                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
+                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, roof_status=roof_st)
                 msg = format_session_alert(m, inn1, weather, stage_title="1ST INNINGS MID-REVIEW (25-30 OV)")
                 if send_telegram(msg):
                     m["mid_session_sent"] = True
@@ -397,8 +444,11 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 or (len(innings) == 1 and (inn1["overs"] >= 48.0 or inn1["wickets"] == 10))
             )
             if is_break and inn1["runs"] > 0:
-                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
-                odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True, expected_start_ts=start_ts)
+                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, roof_status=roof_st)
+                odds_data = fetch_market_odds(
+                    m["t1_full"], m["t2_full"], include_odds_api=True,
+                    expected_start_ts=start_ts, prefer_au=prefer_au
+                )
                 msg, break_up = format_innings_break(m, inn1, odds_data, weather)
                 if send_telegram(msg):
                     m["innings_sent"] = True
@@ -420,14 +470,14 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
                 m["chase_sent"] = True
                 changed = True
             elif 12.0 <= inn2["overs"] <= 38.0 and (inn2["runs"] > 0 or inn2["wickets"] > 0):
-                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
+                weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, roof_status=roof_st)
                 msg = format_second_innings_chase(m, inn1, inn2, weather)
                 if send_telegram(msg):
                     m["chase_sent"] = True
                     changed = True
         return changed
 
-    # Branch C: T20 & THE HUNDRED ROUTER (3.5 Ov Fast Trigger)
+    # Branch C: T20, BBL & THE HUNDRED ROUTER (3.5 Ov Fast Trigger)
     if m.get("post_toss_sent") and not m.get("session_sent") and len(innings) >= 1:
         inn1 = innings[0]
         pp_min = 3.0 if fmt == "HUNDRED" else 3.5
@@ -435,8 +485,13 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
             m["session_sent"] = True
             changed = True
         elif pp_min <= inn1["overs"] <= 18.5 and (inn1["runs"] > 0 or inn1["wickets"] > 0):
-            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
-            ttl = "1ST INNINGS 25-BALL PP REVIEW" if fmt == "HUNDRED" else "1ST INNINGS POWERPLAY REVIEW"
+            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, roof_status=roof_st)
+            if fmt == "HUNDRED":
+                ttl = "1ST INNINGS 25-BALL PP REVIEW"
+            elif m.get("is_mens_bbl"):
+                ttl = "1ST INNINGS BBL 4-OV PP REVIEW"
+            else:
+                ttl = "1ST INNINGS POWERPLAY REVIEW"
             msg = format_session_alert(m, inn1, weather, stage_title=ttl)
             if send_telegram(msg):
                 m["session_sent"] = True
@@ -450,8 +505,11 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
             or (len(innings) == 1 and (inn1["overs"] >= 19.0 or inn1["wickets"] == 10))
         )
         if is_break and inn1["runs"] > 0:
-            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
-            odds_data = fetch_market_odds(m["t1_full"], m["t2_full"], include_odds_api=True, expected_start_ts=start_ts)
+            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, roof_status=roof_st)
+            odds_data = fetch_market_odds(
+                m["t1_full"], m["t2_full"], include_odds_api=True,
+                expected_start_ts=start_ts, prefer_au=prefer_au
+            )
             msg, break_up = format_innings_break(m, inn1, odds_data, weather)
             if send_telegram(msg):
                 m["innings_sent"] = True
@@ -473,7 +531,7 @@ def _process_single_match(m: dict, state: dict, today_str: str, now_ts: int) -> 
             m["chase_sent"] = True
             changed = True
         elif 3.5 <= inn2["overs"] <= 18.5 and (inn2["runs"] > 0 or inn2["wickets"] > 0):
-            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts)
+            weather = fetch_weather_dew(m["lat"], m["lon"], now_ts, roof_status=roof_st)
             msg = format_second_innings_chase(m, inn1, inn2, weather)
             if send_telegram(msg):
                 m["chase_sent"] = True
