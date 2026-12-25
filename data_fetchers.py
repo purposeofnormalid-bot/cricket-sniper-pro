@@ -47,13 +47,56 @@ CORE_INTL_TEAMS = {
 
 EXTRA_MAJOR_LEAGUES = {
     "international league t20", "ilt20", "sa20", "ipl", "wpl", "bbl",
-    "wbbl", "psl", "bpl", "cpl", "the hundred", "major league cricket", "mlc"
+    "wbbl", "psl", "bpl", "cpl", "the hundred", "major league cricket", "mlc",
+    "big bash league", "big bash"
 }
 
 EXTRA_FRANCHISE_TEAMS = {
     "sharjah warriorz", "sharjah warriors", "mi emirates", "dubai capitals",
-    "gulf giants", "abu dhabi knight riders", "desert vipers"
+    "gulf giants", "abu dhabi knight riders", "desert vipers",
+    "melbourne stars", "melbourne renegades", "sydney sixers", "sydney thunder",
+    "brisbane heat", "adelaide strikers", "hobart hurricanes", "perth scorchers"
 }
+
+_AU_BOOKMAKER_PREF = (
+    "sportsbet", "tab", "ladbrokes_au", "ladbrokes", "betfair_ex_au",
+    "neds", "pointsbetau", "unibet", "betr_au"
+)
+
+_CLOSED_ROOF_KEYWORDS = (
+    "marvel stadium", "docklands", "etihad stadium"
+)
+
+_BBL_VENUE_HOME_MAP = [
+    (("marvel", "docklands", "geelong", "gmhba"), "melbourne renegades"),
+    (("mcg", "melbourne cricket ground"), "melbourne stars"),
+    (("scg", "sydney cricket ground", "coffs harbour", "north sydney"), "sydney sixers"),
+    (("showground", "engie", "manuka", "canberra", "lavington"), "sydney thunder"),
+    (("gabba", "carrara", "gold coast", "heritage bank", "people first"), "brisbane heat"),
+    (("adelaide oval", "karen rolton"), "adelaide strikers"),
+    (("bellerive", "ninja stadium", "blundstone", "hobart", "launceston", "utas"), "hobart hurricanes"),
+    (("optus", "perth stadium", "waca"), "perth scorchers"),
+]
+
+_VENUE_TZ_RULES = [
+    (("perth", "optus", "waca"), "Australia/Perth"),
+    (("adelaide", "karen rolton"), "Australia/Adelaide"),
+    (("brisbane", "gabba", "gold coast", "carrara", "cairns", "townsville"), "Australia/Brisbane"),
+    (("sydney", "scg", "melbourne", "mcg", "marvel", "docklands", "hobart", "bellerive", "ninja stadium", "canberra", "manuka", "geelong", "launceston", "coffs", "albury"), "Australia/Sydney"),
+    (("auckland", "wellington", "christchurch", "hamilton", "mount maunganui", "tauranga", "dunedin", "napier", "nelson", "queenstown", "new zealand"), "Pacific/Auckland"),
+    (("dubai", "abu dhabi", "sharjah", "uae"), "Asia/Dubai"),
+    (("johannesburg", "cape town", "paarl", "centurion", "pretoria", "durban", "gqeberha", "port elizabeth", "bloemfontein", "mangaung", "kimberley", "benoni", "potchefstroom", "east london", "south africa"), "Africa/Johannesburg"),
+    (("dhaka", "chittagong", "chattogram", "sylhet", "mirpur", "khulna", "bangladesh"), "Asia/Dhaka"),
+    (("kirtipur", "kathmandu", "pokhara", "nepal"), "Asia/Kathmandu"),
+    (("colombo", "dambulla", "kandy", "pallekele", "galle", "hambantota", "sri lanka"), "Asia/Colombo"),
+    (("lahore", "karachi", "rawalpindi", "multan", "islamabad", "pakistan"), "Asia/Karachi"),
+    (("mumbai", "wankhede", "bengaluru", "bangalore", "ahmedabad", "delhi", "kolkata", "chennai", "hyderabad", "pune", "rajkot", "cuttack", "visakhapatnam", "vizag", "jaipur", "mohali", "lucknow", "nagpur", "indore", "guwahati", "dharamsala", "thiruvananthapuram", "india"), "Asia/Kolkata"),
+    (("london", "lord's", "oval", "manchester", "birmingham", "edgbaston", "leeds", "headingley", "nottingham", "trent bridge", "southampton", "bristol", "cardiff", "england"), "Europe/London"),
+    (("barbados", "bridgetown", "trinidad", "port of spain", "antigua", "st lucia", "dominica", "roseau", "guyana", "st vincent", "grenada", "st kitts", "west indies"), "America/Barbados"),
+    (("jamaica", "kingston"), "America/Jamaica"),
+    (("harare", "bulawayo", "zimbabwe"), "Africa/Harare"),
+    (("dublin", "belfast", "ireland"), "Europe/Dublin"),
+]
 
 _FALLBACK_CITY_COORDS = {
     "nelson": (-41.3204, 173.2266), "saxton": (-41.3204, 173.2266),
@@ -73,6 +116,9 @@ _FALLBACK_CITY_COORDS = {
     "dominica": (15.3017, -61.3845), "roseau": (15.3017, -61.3845),
     "sharjah": (25.3312, 55.4209), "dubai": (25.0468, 55.2189),
     "abu dhabi": (24.3964, 54.5408),
+    "marvel": (-37.8165, 144.9475), "docklands": (-37.8165, 144.9475),
+    "geelong": (-38.1580, 144.3547), "launceston": (-41.4259, 147.1389),
+    "coffs harbour": (-30.3198, 153.0954), "carrara": (-28.0063, 153.3670),
 }
 
 
@@ -106,6 +152,99 @@ def load_venues():
 
 
 VENUES_DB = load_venues()
+
+
+def detect_roof_status(venue_name: str) -> str:
+    v_low = (venue_name or "").lower()
+    if any(k in v_low for k in _CLOSED_ROOF_KEYWORDS):
+        return "CLOSED"
+    return "OPEN"
+
+
+def detect_league_bucket(series: str, desc: str, t1_full: str, t2_full: str, womens: bool) -> tuple[str, bool, bool]:
+    """রিটার্ন করে: (bucket_name, is_league, is_mens_bbl)"""
+    blob = f"{series} {desc} {t1_full} {t2_full}".lower()
+    if any(k in blob for k in ("wbbl", "women's big bash", "womens big bash")) or (womens and any(k in blob for k in ("big bash", "bbl"))):
+        return "WBBL", True, False
+    if any(k in blob for k in ("big bash", "bbl")) or any(
+        ft in blob for ft in ("melbourne stars", "melbourne renegades", "sydney sixers", "sydney thunder", "brisbane heat", "adelaide strikers", "hobart hurricanes", "perth scorchers")
+    ):
+        return ("WBBL", True, False) if womens else ("BBL", True, True)
+    if any(k in blob for k in ("international league t20", "ilt20")) or any(
+        ft in blob for ft in ("mi emirates", "dubai capitals", "gulf giants", "desert vipers", "sharjah warrior", "abu dhabi knight")
+    ):
+        return "ILT20", True, False
+    if re.search(r"\bsa20\b", blob):
+        return "SA20", True, False
+    if re.search(r"\bbpl\b", blob) or "bangladesh premier league" in blob:
+        return "BPL", True, False
+    if re.search(r"\bwpl\b", blob) or "women's premier league" in blob:
+        return "WPL", True, False
+    if re.search(r"\bipl\b", blob) or "indian premier league" in blob:
+        return "IPL", True, False
+    if re.search(r"\bpsl\b", blob) or "pakistan super league" in blob:
+        return "PSL", True, False
+    if re.search(r"\bcpl\b", blob) or "caribbean premier league" in blob:
+        return "CPL", True, False
+    if "hundred" in blob:
+        return "HUNDRED", True, False
+    if re.search(r"\bmlc\b", blob) or "major league cricket" in blob:
+        return "MLC", True, False
+    if any(k in blob for k in ("league", "lpl", "super smash", "smash")):
+        return "OTHER_LEAGUE", True, False
+    return "INTL", False, False
+
+
+def detect_true_home_team(venue_name: str, t1: str, t2: str, t1_full: str, t2_full: str, league_bucket: str) -> str:
+    """BBL ভেন্যু-টু-হোমটিম ম্যাপিং দিয়ে আসল হোম টিম (Flipper) শনাক্ত করে; না মিললে t1 রিটার্ন করে।"""
+    v_low = (venue_name or "").lower()
+    if league_bucket in ("BBL", "WBBL"):
+        for kws, home_franchise in _BBL_VENUE_HOME_MAP:
+            if any(k in v_low for k in kws):
+                if home_franchise in (t1_full or "").lower():
+                    return t1
+                if home_franchise in (t2_full or "").lower():
+                    return t2
+    return t1
+
+
+def compute_local_stadium_time(ts: int, venue_name: str, lat: float, lon: float, fmt: str = "T20") -> dict:
+    """স্টেডিয়ামের আসল লোকাল টাইম (DST-সহ) ও ডে/ডি-এন/নাইট স্লট বের করে।"""
+    v_low = (venue_name or "").lower()
+    tz_obj = None
+    tz_label = "LOCAL"
+    for kws, tz_name in _VENUE_TZ_RULES:
+        if any(k in v_low for k in kws):
+            try:
+                tz_obj = pytz.timezone(tz_name)
+                break
+            except Exception:
+                pass
+
+    if tz_obj is not None:
+        dt_loc = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(tz_obj)
+        tz_label = dt_loc.tzname() or "LOCAL"
+    else:
+        offset_hrs = round(float(lon or 0.0) / 15.0)
+        tz_fixed = timezone(timedelta(hours=offset_hrs))
+        dt_loc = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone(tz_fixed)
+        tz_label = f"UTC{offset_hrs:+d}"
+
+    local_hour = round(dt_loc.hour + (dt_loc.minute / 60.0), 2)
+    if (fmt in ("T20", "HUNDRED", "TEST") and local_hour < 16.0) or (fmt == "ODI" and local_hour < 12.0):
+        slot = "DAY"
+    elif fmt == "ODI":
+        slot = "D/N_ODI"
+    else:
+        slot = "NIGHT_T20"
+
+    return {
+        "local_hm": dt_loc.strftime("%I:%M %p"),
+        "local_24": dt_loc.strftime("%H:%M"),
+        "local_hour": local_hour,
+        "local_tz": tz_label,
+        "local_slot": slot
+    }
 
 
 def _geocode_venue_coords(clean_v: str) -> tuple[float, float] | None:
@@ -161,15 +300,20 @@ def match_venue(venue_text: str) -> dict:
             continue
         if k_low == "oval":
             if any(x in v_low for x in ("kennington", "kia oval", "london")) or v_low in ("oval", "the oval"):
-                return VENUES_DB[key]
+                v_copy = dict(VENUES_DB[key])
+                v_copy["roof_status"] = detect_roof_status(v_copy.get("name", clean_v))
+                return v_copy
             continue
         if k_low in generic_words:
             continue
         if k_low in v_low:
-            return VENUES_DB[key]
+            v_copy = dict(VENUES_DB[key])
+            v_copy["roof_status"] = detect_roof_status(v_copy.get("name", clean_v))
+            return v_copy
 
     default_v = dict(VENUES_DB.get("_default", {}))
     default_v["name"] = clean_v if clean_v else "Venue TBA"
+    default_v["roof_status"] = detect_roof_status(default_v["name"])
     if clean_v:
         coords = _geocode_venue_coords(clean_v)
         if coords:
@@ -338,7 +482,8 @@ def _get_espn_events(force_refresh: bool = False) -> list:
 
                 toss_note = ""
                 for n in (comp.get("notes") or []):
-                    if "toss" in (n.get("text") or "").lower():
+                    n_txt = (n.get("text") or "").lower()
+                    if "toss" in n_txt or "bat flip" in n_txt:
                         toss_note = n.get("text", "")
                         break
 
@@ -566,27 +711,38 @@ def _parse_cricbuzz_scard(scard: dict, t1: str, t2: str, t1_full: str, t2_full: 
     return innings_data
 
 
-def _extract_cricbuzz_xi(info: dict, t1_full: str, t2_full: str) -> tuple[list, list]:
+def _extract_cricbuzz_xi_and_captains(info: dict, t1_full: str, t2_full: str) -> tuple[list, list, str, str]:
     xi_t1, xi_t2 = [], []
+    cap_t1, cap_t2 = "", ""
     m_info = info.get("matchInfo") or info
     for key_t in ("team1", "team2"):
         t_obj = m_info.get(key_t) or {}
         t_name = t_obj.get("name") or t_obj.get("teamName") or ""
+        p_details = t_obj.get("playerDetails") or []
         players = [
             p.get("name") or p.get("fullName")
-            for p in (t_obj.get("playerDetails") or [])
+            for p in p_details
             if (p.get("name") or p.get("fullName")) and not p.get("substitute")
         ]
-        if players:
+        cap = ""
+        for p in p_details:
+            if p.get("captain"):
+                cap = (p.get("name") or p.get("fullName") or "").strip()
+                break
+        if players or cap:
             if t1_full and _team_matches(t1_full, t_name):
                 xi_t1 = players[:11]
+                cap_t1 = cap
             elif t2_full and _team_matches(t2_full, t_name):
                 xi_t2 = players[:11]
+                cap_t2 = cap
             elif not xi_t1:
                 xi_t1 = players[:11]
+                cap_t1 = cap
             else:
                 xi_t2 = players[:11]
-    return xi_t1, xi_t2
+                cap_t2 = cap
+    return xi_t1, xi_t2, cap_t1, cap_t2
 
 
 # ==================== MATCHSTAT 18-BOOKMAKER ODDS ENGINE ====================
@@ -681,7 +837,7 @@ def _fetch_matchstat_odds(t1_full: str, t2_full: str) -> dict:
     return {}
 
 
-# ==================== THE ODDS API ====================
+# ==================== THE ODDS API (AU PRIORITY FOR BBL) ====================
 
 def _has_active_odds_key() -> bool:
     return any(k not in _EXHAUSTED_ODDS_KEYS for k in ODDS_API_KEYS)
@@ -740,7 +896,15 @@ def _get_active_cricket_sport_keys() -> list:
                 or "cricket" in (s.get("group") or "").lower()
             )
         ]
-        return keys[:6]
+        def _prio(k: str) -> int:
+            kl = k.lower()
+            if "big_bash" in kl or "bbl" in kl:
+                return 0
+            if any(x in kl for x in ("international", "t20", "odi", "test")):
+                return 1
+            return 2
+        keys.sort(key=_prio)
+        return keys[:10]
     return []
 
 
@@ -755,9 +919,10 @@ def fetch_all_opening_odds(force_refresh: bool = False) -> list:
     for skey in sport_keys:
         if not _has_active_odds_key():
             break
+        reg = "au,uk" if ("big_bash" in skey.lower() or "bbl" in skey.lower()) else "uk,au"
         data = _odds_get(
             f"sports/{skey}/odds/",
-            {"regions": "uk,au", "markets": "h2h", "oddsFormat": "decimal"}
+            {"regions": reg, "markets": "h2h", "oddsFormat": "decimal"}
         )
         if isinstance(data, list):
             all_events.extend(data)
@@ -848,7 +1013,19 @@ def _resolve_exact_start_ts(raw_ts: int, t1_full: str, t2_full: str, opening_eve
     return raw_ts
 
 
-def _match_event_odds(events: list, t1_full: str, t2_full: str, expected_start_ts: int = 0) -> tuple:
+def _pick_best_bookmaker(bms: list, prefer_au: bool = False) -> dict:
+    if not bms:
+        return {}
+    if prefer_au:
+        for pref in _AU_BOOKMAKER_PREF:
+            for bm in bms:
+                bk = (bm.get("key") or bm.get("title") or "").lower()
+                if pref in bk:
+                    return bm
+    return bms[0]
+
+
+def _match_event_odds(events: list, t1_full: str, t2_full: str, expected_start_ts: int = 0, prefer_au: bool = False) -> tuple:
     for ev in events:
         home = ev.get("home_team") or ""
         away = ev.get("away_team") or ""
@@ -867,7 +1044,10 @@ def _match_event_odds(events: list, t1_full: str, t2_full: str, expected_start_t
 
         bms = ev.get("bookmakers", [])
         if bms:
-            outcomes = bms[0].get("markets", [{}])[0].get("outcomes", [])
+            ev_skey = (ev.get("sport_key") or "").lower()
+            use_au = prefer_au or ("big_bash" in ev_skey) or ("bbl" in ev_skey)
+            chosen_bm = _pick_best_bookmaker(bms, prefer_au=use_au)
+            outcomes = chosen_bm.get("markets", [{}])[0].get("outcomes", [])
             if len(outcomes) >= 2:
                 o1, o2, o_draw = None, None, None
                 for o in outcomes:
@@ -880,7 +1060,10 @@ def _match_event_odds(events: list, t1_full: str, t2_full: str, expected_start_t
                     elif _team_matches(t2_full, oname) and o2 is None:
                         o2 = round(oprice, 2)
                 if o1 and o2 and o1 > 1.01 and o2 > 1.01:
-                    return o1, o2, o_draw, bms[0].get("title", "TheOddsAPI")
+                    title = chosen_bm.get("title", "TheOddsAPI")
+                    if use_au and "au" not in title.lower():
+                        title = f"{title} AU"
+                    return o1, o2, o_draw, title
     return None, None, None, "None"
 
 
@@ -911,7 +1094,7 @@ def _build_match_record(
 ) -> dict:
     venue_obj = match_venue(venue_raw)
     start_bdt = datetime.fromtimestamp(start_ts, tz=timezone.utc).astimezone(BDT)
-    is_mens_bbl = (not womens) and any(k in f"{series} {desc}".lower() for k in ("big bash", "bbl"))
+    league_bucket, is_league, is_mens_bbl = detect_league_bucket(series, desc, t1_full, t2_full, womens)
     toss_before = WOMENS_TOSS_BEFORE_START if womens else (BBL_TOSS_BEFORE_START if is_mens_bbl else MENS_TOSS_BEFORE_START)
     toss_ts = start_ts - (toss_before * 60)
     pre_toss_ts = toss_ts - (PRE_TOSS_LEAD_MINS * 60)
@@ -919,27 +1102,36 @@ def _build_match_record(
     toss_bdt = datetime.fromtimestamp(toss_ts, tz=timezone.utc).astimezone(BDT)
     pre_toss_bdt = datetime.fromtimestamp(pre_toss_ts, tz=timezone.utc).astimezone(BDT)
 
+    local_meta = compute_local_stadium_time(toss_ts, venue_obj["name"], venue_obj["lat"], venue_obj["lon"], fmt)
+    roof_status = venue_obj.get("roof_status") or detect_roof_status(venue_obj["name"])
+    true_home = detect_true_home_team(venue_obj["name"], t1, t2, t1_full, t2_full, league_bucket)
+
     st_low = f"{state_txt} {status_txt}".lower()
     if any(k in st_low for k in ["complete", "result", "won by", "abandon", "no result", "tied", "match drawn"]):
         live_badge = "COMPLETED"
-    elif any(k in st_low for k in ["in progress", "live", "toss", "innings break", "stumps", "lunch", "tea", "opt to", "chose to", "elected to"]) or now_ts >= toss_ts:
+    elif any(k in st_low for k in ["in progress", "live", "toss", "bat flip", "innings break", "stumps", "lunch", "tea", "opt to", "chose to", "elected to"]) or now_ts >= toss_ts:
         live_badge = "LIVE"
     else:
         live_badge = "UPCOMING"
 
     already_underway = (live_badge == "LIVE" and now_ts >= (start_ts + 1800))
 
-    open_o1, open_o2, open_draw, _ = _match_event_odds(opening_events, t1_full, t2_full, expected_start_ts=start_ts)
+    open_o1, open_o2, open_draw, _ = _match_event_odds(
+        opening_events, t1_full, t2_full, expected_start_ts=start_ts, prefer_au=(league_bucket in ("BBL", "WBBL"))
+    )
     par_val = compute_format_par(venue_obj, fmt, womens)
     chase_val = int(venue_obj["women_chase"] if womens else venue_obj["men_chase"])
 
     return {
         "match_id": match_id, "espn_id": espn_id, "cb_id": cb_id, "cricapi_id": cricapi_id,
         "series": series or "International / Franchise", "desc": desc, "format": fmt,
+        "league_bucket": league_bucket, "is_league": is_league, "is_mens_bbl": is_mens_bbl,
         "is_womens": womens, "category": "Women's" if womens else "Men's",
         "live_badge": live_badge,
         "t1": t1, "t2": t2, "t1_full": t1_full, "t2_full": t2_full,
-        "venue": venue_obj["name"], "par_score": par_val, "chase_pct": chase_val,
+        "true_home_team": true_home,
+        "venue": venue_obj["name"], "roof_status": roof_status,
+        "par_score": par_val, "chase_pct": chase_val,
         "pitch": venue_obj["pitch"], "lat": venue_obj["lat"], "lon": venue_obj["lon"],
         "start_ts": start_ts, "time_tba": _is_placeholder_utc_midnight(start_ts),
         "match_date_bdt": start_bdt.strftime("%Y-%m-%d"),
@@ -947,6 +1139,11 @@ def _build_match_record(
         "start_bdt": start_bdt.strftime("%I:%M %p"),
         "toss_bdt": toss_bdt.strftime("%I:%M %p"),
         "pre_toss_bdt": pre_toss_bdt.strftime("%I:%M %p"),
+        "local_toss_hm": local_meta["local_hm"],
+        "local_toss_24": local_meta["local_24"],
+        "local_toss_hour": local_meta["local_hour"],
+        "local_tz": local_meta["local_tz"],
+        "local_slot": local_meta["local_slot"],
         "open_t1_odds": open_o1, "open_t2_odds": open_o2, "open_draw_odds": open_draw,
         "status": status_txt or "Scheduled", "state": state_txt or "Preview",
         "pre_toss_sent": already_underway, "post_toss_sent": already_underway,
@@ -1092,7 +1289,7 @@ def _extract_toss_from_status(status: str) -> tuple[str, str]:
     if not status:
         return "", ""
     m_toss = re.search(
-        r"(.+?)\s+(?:won the toss and\s+)?(?:opt|opted|chose|elected)\s+to\s+(bat|bowl|field)",
+        r"(.+?)\s+(?:won the (?:toss|bat flip) and\s+)?(?:opt|opted|chose|elected)\s+to\s+(bat|bowl|field)",
         status, re.IGNORECASE
     )
     if m_toss:
@@ -1111,6 +1308,7 @@ def fetch_match_center(
     now_ts = int(time.time())
     toss_winner, toss_decision, status, state = "", "", "", ""
     innings_data, xi_team1, xi_team2 = [], [], []
+    cap_t1, cap_t2 = "", ""
     match_ended = False
     resolved_format = expected_format
 
@@ -1154,11 +1352,15 @@ def fetch_match_center(
                         state = mheader.get("state") or info.get("state")
                         if "complete" in state.lower():
                             match_ended = True
-                    cb_xi1, cb_xi2 = _extract_cricbuzz_xi(info, t1_full, t2_full)
+                    cb_xi1, cb_xi2, c1, c2 = _extract_cricbuzz_xi_and_captains(info, t1_full, t2_full)
                     if cb_xi1:
                         xi_team1 = cb_xi1
                     if cb_xi2:
                         xi_team2 = cb_xi2
+                    if c1:
+                        cap_t1 = c1
+                    if c2:
+                        cap_t2 = c2
 
             if (not has_valid_overs) and now_ts >= expected_start_ts:
                 scard = _rapid_get(CRICBUZZ_HOST, f"/mcenter/v1/{effective_cb_id}/scard")
@@ -1182,16 +1384,17 @@ def fetch_match_center(
         "toss_winner": toss_winner, "toss_decision": toss_decision,
         "status": status, "state": state, "match_ended": match_ended,
         "innings": innings_data, "xi_t1": xi_team1, "xi_t2": xi_team2,
+        "captain_t1": cap_t1, "captain_t2": cap_t2,
         "squad_ready": bool(toss_winner or xi_team1 or innings_data),
         "resolved_cb_id": effective_cb_id, "resolved_format": resolved_format
     }
 
 
-def fetch_weather_dew(lat: float, lon: float, target_ts: int, is_test: bool = False) -> dict:
+def fetch_weather_dew(lat: float, lon: float, target_ts: int, is_test: bool = False, roof_status: str = "OPEN") -> dict:
     days = 5 if is_test else 2
     url = (
         f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-        f"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation_probability"
+        f"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation_probability,wind_speed_10m,wind_gusts_10m"
         f"&forecast_days={days}&timezone=UTC"
     )
     for attempt in range(3):
@@ -1201,15 +1404,24 @@ def fetch_weather_dew(lat: float, lon: float, target_ts: int, is_test: bool = Fa
                 hourly = res.json().get("hourly", {})
                 times = hourly.get("time", [])
                 rains = hourly.get("precipitation_probability", [])
+                winds = hourly.get("wind_speed_10m", [])
+                gusts = hourly.get("wind_gusts_10m", [])
                 target_hour = datetime.fromtimestamp(target_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:00")
                 idx = times.index(target_hour) if target_hour in times else 0
                 temp = hourly["temperature_2m"][idx]
                 hum = hourly["relative_humidity_2m"][idx]
                 dew = hourly["dew_point_2m"][idx]
                 rain = rains[idx] if idx < len(rains) else 0
+                wind_kmh = round(float(winds[idx]), 1) if idx < len(winds) and winds[idx] is not None else 0.0
+                gust_kmh = round(float(gusts[idx]), 1) if idx < len(gusts) and gusts[idx] is not None else 0.0
                 spread = round(max(0.5, temp - dew), 1)
 
-                if spread <= 2.5 and hum >= 75:
+                if roof_status == "CLOSED":
+                    dew_tag = "Low Dew (Closed Roof)"
+                    wind_kmh = 0.0
+                    gust_kmh = 0.0
+                    rain = 0
+                elif spread <= 2.5 and hum >= 75:
                     dew_tag = "High Dew"
                 elif spread <= 4.5:
                     dew_tag = "Moderate Dew"
@@ -1226,7 +1438,8 @@ def fetch_weather_dew(lat: float, lon: float, target_ts: int, is_test: bool = Fa
                 return {
                     "ok": True, "temp": temp, "humidity": hum, "dew_point": dew,
                     "dew_spread": spread, "rain_pct": rain, "dew_tag": dew_tag,
-                    "test_rain_days": rain_days
+                    "wind_kmh": wind_kmh, "gust_kmh": gust_kmh,
+                    "roof_status": roof_status, "test_rain_days": rain_days
                 }
         except Exception as e:
             print(f"[Weather Warn] Attempt {attempt + 1}: {e}")
@@ -1235,11 +1448,13 @@ def fetch_weather_dew(lat: float, lon: float, target_ts: int, is_test: bool = Fa
 
     return {
         "ok": False, "temp": 26, "humidity": 65, "dew_point": 18.5,
-        "dew_spread": 3.5, "rain_pct": 0, "dew_tag": "Moderate Dew", "test_rain_days": 0
+        "dew_spread": 3.5, "rain_pct": 0,
+        "dew_tag": "Low Dew (Closed Roof)" if roof_status == "CLOSED" else "Moderate Dew",
+        "wind_kmh": 0.0, "gust_kmh": 0.0, "roof_status": roof_status, "test_rain_days": 0
     }
 
 
-def fetch_market_odds(t1_full: str, t2_full: str, include_odds_api: bool = True, expected_start_ts: int = 0) -> dict:
+def fetch_market_odds(t1_full: str, t2_full: str, include_odds_api: bool = True, expected_start_ts: int = 0, prefer_au: bool = False) -> dict:
     result = {
         "odds_available": False, "source": "None",
         "t1_odds": None, "t2_odds": None, "draw_odds": None
@@ -1248,7 +1463,9 @@ def fetch_market_odds(t1_full: str, t2_full: str, include_odds_api: bool = True,
     # 1. Primary: The Odds API
     if include_odds_api:
         events = fetch_all_opening_odds()
-        o1, o2, o_draw, src = _match_event_odds(events, t1_full, t2_full, expected_start_ts=expected_start_ts)
+        o1, o2, o_draw, src = _match_event_odds(
+            events, t1_full, t2_full, expected_start_ts=expected_start_ts, prefer_au=prefer_au
+        )
         if o1 and o2:
             result.update({
                 "odds_available": True, "source": src,
