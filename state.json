@@ -8,7 +8,7 @@
       "cricapi_id": "",
       "series": "New Zealand tour of Australia, 2026-27",
       "desc": "3rd Test",
-      "format": "TEST",
+      "format": "ODI",
       "is_womens": false,
       "category": "Men's",
       "live_badge": "LIVE",
@@ -38,8 +38,8 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
-      "mid_session_sent": false,
+      "session_sent": true,
+      "mid_session_sent": true,
       "innings_sent": false,
       "chase_sent": false,
       "post_match_sent": false,
@@ -51,9 +51,9 @@
       "sniper_odds": null,
       "sniper_prob": 49.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798251340,
+      "last_poll_ts": 1798253449,
       "last_inn_count": 1,
-      "last_overs": 18.1,
+      "last_overs": 26.0,
       "league_bucket": "INTL",
       "is_league": false,
       "is_mens_bbl": false,
@@ -91,7 +91,18 @@
         "R2_SWING": "HIT"
       },
       "toss_lab_outcome": "HIT",
-      "sniper_tier": "DROP"
+      "sniper_tier": "DROP",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS MID-REVIEW (25-30 OV)",
+          "overs": 26.0,
+          "call": "UNDER",
+          "line": 333.5,
+          "conf": 78.0,
+          "proj_mid": 195,
+          "adap_par": 335
+        }
+      ]
     },
     {
       "match_id": "167511",
