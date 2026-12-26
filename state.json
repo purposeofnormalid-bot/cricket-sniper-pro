@@ -164,9 +164,9 @@
       "sniper_odds": null,
       "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798279529,
+      "last_poll_ts": 1798279832,
       "last_inn_count": 2,
-      "last_overs": 15.3,
+      "last_overs": 16.1,
       "pre_toss_fav": "SYS",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": true,
@@ -224,7 +224,7 @@
       "cricapi_id": "",
       "series": "England tour of South Africa, 2026-27",
       "desc": "2nd Test",
-      "format": "TEST",
+      "format": "ODI",
       "league_bucket": "INTL",
       "is_league": false,
       "is_mens_bbl": false,
@@ -264,8 +264,8 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
-      "mid_session_sent": false,
+      "session_sent": true,
+      "mid_session_sent": true,
       "innings_sent": false,
       "chase_sent": false,
       "post_match_sent": false,
@@ -277,9 +277,9 @@
       "sniper_odds": null,
       "sniper_prob": 49.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798277441,
+      "last_poll_ts": 1798279832,
       "last_inn_count": 1,
-      "last_overs": 18.4,
+      "last_overs": 25.0,
       "pre_toss_fav": "RSA",
       "pre_toss_prob": 52.0,
       "toss_lab_is_league": false,
@@ -307,7 +307,18 @@
         "R2_SWING": "MISS"
       },
       "toss_lab_outcome": "MISS",
-      "sniper_tier": "DROP"
+      "sniper_tier": "DROP",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS MID-REVIEW (25-30 OV)",
+          "overs": 25.0,
+          "call": "UNDER",
+          "line": 333.5,
+          "conf": 78.0,
+          "proj_mid": 182,
+          "adap_par": 335
+        }
+      ]
     },
     {
       "match_id": "167520",
@@ -369,7 +380,7 @@
       "sniper_odds": null,
       "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798279529,
+      "last_poll_ts": 1798279832,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "PRS",
