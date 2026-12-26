@@ -289,7 +289,7 @@
       "real_toss_confirmed": true,
       "session_sent": true,
       "mid_session_sent": true,
-      "innings_sent": false,
+      "innings_sent": true,
       "chase_sent": false,
       "post_match_sent": false,
       "test_innings_notified": 0,
@@ -300,9 +300,9 @@
       "sniper_odds": null,
       "sniper_prob": 49.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798287929,
+      "last_poll_ts": 1798288244,
       "last_inn_count": 1,
-      "last_overs": 47.6,
+      "last_overs": 48.4,
       "pre_toss_fav": "RSA",
       "pre_toss_prob": 52.0,
       "toss_lab_is_league": false,
@@ -341,7 +341,10 @@
           "proj_mid": 182,
           "adap_par": 335
         }
-      ]
+      ],
+      "inn1_actual_runs": 147,
+      "inn1_actual_wkts": 4,
+      "inn1_actual_overs": 48.4
     },
     {
       "match_id": "167520",
@@ -403,9 +406,9 @@
       "sniper_odds": null,
       "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798287929,
+      "last_poll_ts": 1798288244,
       "last_inn_count": 2,
-      "last_overs": 0.2,
+      "last_overs": 1.3,
       "pre_toss_fav": "PRS",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": true,
@@ -6614,7 +6617,7 @@
     "net_units": 0.0
   },
   "morning_synced_date": "",
-  "evening_synced_date": "",
+  "evening_synced_date": "2026-12-26",
   "recap_sent_date": "2026-12-25",
   "oos_tracker": {
     "target": 30,
@@ -6630,8 +6633,8 @@
     "watch_total": 3,
     "skip_saved": 1,
     "skip_would_hit": 2,
-    "session_bet_hits": 10,
-    "session_bet_total": 15,
+    "session_bet_hits": 11,
+    "session_bet_total": 16,
     "by_cat": {
       "INTL_C3": [
         1,
@@ -6690,7 +6693,8 @@
       "167501",
       "151657",
       "167511",
-      "167520"
+      "167520",
+      "148041"
     ]
   },
   "bucket_trackers": {
