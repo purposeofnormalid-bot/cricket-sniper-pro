@@ -164,9 +164,9 @@
       "sniper_odds": null,
       "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798277728,
+      "last_poll_ts": 1798278033,
       "last_inn_count": 2,
-      "last_overs": 10.0,
+      "last_overs": 10.3,
       "pre_toss_fav": "SYS",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": true,
@@ -354,8 +354,8 @@
       "status": "Match starts at Dec 26, 10:15 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -365,11 +365,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "PRS",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 54.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798277728,
+      "last_poll_ts": 1798278033,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "PRS",
@@ -389,7 +389,23 @@
       "toss_lab_cat": "BBL_SPLIT",
       "toss_lab_stars": "🧪 BBL 3-Rule (3★ Split)",
       "toss_lab_tier": "TEST",
-      "toss_lab_is_watch": false
+      "toss_lab_is_watch": false,
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "toss_verified": true,
+      "toss_inferred": false,
+      "actual_toss_winner": "Perth Scorchers",
+      "actual_toss_decision": "BOWL",
+      "multi_rule_outcomes": {
+        "R1_APLUS": "HIT",
+        "R2_HOME": "HIT",
+        "R3_REVDEW": "MISS"
+      },
+      "toss_lab_outcome": "HIT",
+      "pre_session_fair": 170,
+      "pre_session_under": 177,
+      "pre_session_over": 163,
+      "sniper_tier": "MANUAL"
     },
     {
       "match_id": "169771",
@@ -6554,8 +6570,8 @@
   "recap_sent_date": "2026-12-25",
   "oos_tracker": {
     "target": 30,
-    "played_hits": 5,
-    "played_total": 10,
+    "played_hits": 6,
+    "played_total": 11,
     "intl_hits": 1,
     "intl_total": 1,
     "league_hits": 2,
@@ -6610,7 +6626,8 @@
       "151657",
       "151239",
       "167511",
-      "148041"
+      "148041",
+      "167520"
     ],
     "counted_session_ids": [
       "178490",
@@ -6648,23 +6665,23 @@
     },
     "BBL": {
       "target": 15,
-      "verified_matches": 1,
-      "primary_hits": 1,
-      "primary_total": 1,
+      "verified_matches": 2,
+      "primary_hits": 2,
+      "primary_total": 2,
       "skip_saved": 0,
       "skip_would_hit": 0,
       "rules": {
         "R1_APLUS": [
-          0,
-          1
+          1,
+          2
         ],
         "R2_HOME": [
-          1,
-          1
+          2,
+          2
         ],
         "R3_REVDEW": [
           1,
-          1
+          2
         ]
       }
     }
@@ -6691,6 +6708,14 @@
       1
     ],
     "ENG": [
+      0,
+      1
+    ],
+    "PRS": [
+      1,
+      1
+    ],
+    "MLS": [
       0,
       1
     ]
