@@ -300,9 +300,9 @@
       "sniper_odds": null,
       "sniper_prob": 49.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798296632,
+      "last_poll_ts": 1798296937,
       "last_inn_count": 1,
-      "last_overs": 73.0,
+      "last_overs": 74.1,
       "pre_toss_fav": "RSA",
       "pre_toss_prob": 52.0,
       "toss_lab_is_league": false,
@@ -526,7 +526,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 26, 16:00 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -544,7 +544,23 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "RSAW",
+      "pre_toss_prob": 53.0,
+      "toss_lab_is_league": false,
+      "toss_lab_dew": 13.9,
+      "toss_lab_swing": 1.5,
+      "toss_lab_wind": 5.7,
+      "toss_lab_raw_pick": "INDW",
+      "toss_lab_is_watch": false,
+      "toss_lab_pick": "SKIP",
+      "toss_lab_cat": "INTL_NIGHT_SKIP",
+      "toss_lab_stars": "⛔ SKIP (Night T20)",
+      "toss_lab_tier": "SKIP",
+      "multi_rule_picks": {
+        "R1_LOCAL": "SKIP",
+        "R2_SWING": "INDW"
+      }
     }
   ],
   "history": {
