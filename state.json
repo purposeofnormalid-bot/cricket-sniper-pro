@@ -201,7 +201,7 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -214,9 +214,9 @@
       "sniper_odds": null,
       "sniper_prob": 54.9,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798340447,
+      "last_poll_ts": 1798340738,
       "last_inn_count": 1,
-      "last_overs": 3.4,
+      "last_overs": 4.5,
       "pre_toss_fav": "CEN",
       "pre_toss_prob": 53.4,
       "toss_lab_is_league": true,
@@ -250,7 +250,18 @@
       "pre_session_fair": 168,
       "pre_session_under": 175,
       "pre_session_over": 161,
-      "sniper_tier": "MANUAL"
+      "sniper_tier": "MANUAL",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS POWERPLAY REVIEW",
+          "overs": 4.5,
+          "call": "OVER",
+          "line": 172.5,
+          "conf": 78.0,
+          "proj_mid": 197,
+          "adap_par": 171
+        }
+      ]
     },
     {
       "match_id": "175857",
@@ -297,8 +308,8 @@
       "status": "Match starts at Dec 27, 03:20 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -308,11 +319,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "OTG",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 56.3,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798340447,
+      "last_poll_ts": 1798340738,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "OTG",
@@ -332,7 +343,23 @@
       "toss_lab_cat": "OTHER_LEAGUE_A+",
       "toss_lab_stars": "⭐ A+ (Low-Dew DS)",
       "toss_lab_tier": "A+",
-      "toss_lab_is_watch": false
+      "toss_lab_is_watch": false,
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "toss_verified": true,
+      "toss_inferred": false,
+      "actual_toss_winner": "Otago",
+      "actual_toss_decision": "BAT",
+      "multi_rule_outcomes": {
+        "R1_APLUS": "MISS",
+        "R2_HOME": "HIT",
+        "R3_SWING": "MISS"
+      },
+      "toss_lab_outcome": "MISS",
+      "pre_session_fair": 171,
+      "pre_session_under": 178,
+      "pre_session_over": 164,
+      "sniper_tier": "MANUAL"
     },
     {
       "match_id": "167530",
@@ -7177,7 +7204,7 @@
   "oos_tracker": {
     "target": 30,
     "played_hits": 7,
-    "played_total": 12,
+    "played_total": 13,
     "intl_hits": 1,
     "intl_total": 1,
     "league_hits": 2,
@@ -7235,7 +7262,8 @@
       "148041",
       "167520",
       "169771",
-      "175850"
+      "175850",
+      "175857"
     ],
     "counted_session_ids": [
       "178490",
@@ -7298,23 +7326,23 @@
     },
     "OTHER_LEAGUE": {
       "target": 15,
-      "verified_matches": 1,
+      "verified_matches": 2,
       "primary_hits": 1,
-      "primary_total": 1,
+      "primary_total": 2,
       "skip_saved": 0,
       "skip_would_hit": 0,
       "rules": {
         "R1_APLUS": [
           1,
-          1
+          2
         ],
         "R2_HOME": [
-          1,
-          1
+          2,
+          2
         ],
         "R3_SWING": [
           0,
-          1
+          2
         ]
       }
     }
@@ -7365,6 +7393,14 @@
       1
     ],
     "WEL": [
+      0,
+      1
+    ],
+    "OTG": [
+      1,
+      1
+    ],
+    "CNTBRY": [
       0,
       1
     ]
