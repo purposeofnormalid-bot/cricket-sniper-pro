@@ -475,7 +475,7 @@
       "real_toss_confirmed": true,
       "session_sent": true,
       "mid_session_sent": false,
-      "innings_sent": false,
+      "innings_sent": true,
       "chase_sent": false,
       "post_match_sent": false,
       "test_innings_notified": 0,
@@ -486,9 +486,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798364734,
+      "last_poll_ts": 1798365047,
       "last_inn_count": 1,
-      "last_overs": 18.3,
+      "last_overs": 19.1,
       "pre_toss_fav": "SYT",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": true,
@@ -533,7 +533,10 @@
           "proj_mid": 193,
           "adap_par": 168
         }
-      ]
+      ],
+      "inn1_actual_runs": 171,
+      "inn1_actual_wkts": 5,
+      "inn1_actual_overs": 19.1
     },
     {
       "match_id": "151668",
@@ -7325,8 +7328,8 @@
     "watch_total": 3,
     "skip_saved": 1,
     "skip_would_hit": 2,
-    "session_bet_hits": 13,
-    "session_bet_total": 18,
+    "session_bet_hits": 14,
+    "session_bet_total": 19,
     "by_cat": {
       "INTL_C3": [
         1,
@@ -7392,7 +7395,8 @@
       "167520",
       "148041",
       "169771",
-      "175850"
+      "175850",
+      "167530"
     ]
   },
   "bucket_trackers": {
