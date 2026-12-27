@@ -477,7 +477,7 @@
       "mid_session_sent": false,
       "innings_sent": true,
       "chase_sent": true,
-      "post_match_sent": false,
+      "post_match_sent": true,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
@@ -486,9 +486,9 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798371948,
+      "last_poll_ts": 1798372236,
       "last_inn_count": 2,
-      "last_overs": 18.2,
+      "last_overs": 19.1,
       "pre_toss_fav": "SYT",
       "pre_toss_prob": 53.0,
       "toss_lab_is_league": true,
@@ -537,7 +537,30 @@
       "inn1_actual_runs": 171,
       "inn1_actual_wkts": 5,
       "inn1_actual_overs": 19.1,
-      "chase_fav_team": ""
+      "chase_fav_team": "",
+      "final_status": "Final",
+      "actual_winner": "",
+      "sniper_outcome": "NONE",
+      "sniper_profit": 0.0,
+      "telemetry_snapshot": {
+        "bucket": "BBL",
+        "venue": "Sydney Cricket Ground (SCG)",
+        "roof_status": "OPEN",
+        "local_slot": "NIGHT_T20",
+        "dew_spread": 4.4,
+        "wind_kmh": 8.0,
+        "true_home": "SYT",
+        "toss_verified": true,
+        "toss_winner": "Melbourne Renegades",
+        "multi_rule_outcomes": {
+          "R1_APLUS": "HIT",
+          "R2_HOME": "MISS",
+          "R3_REVDEW": "MISS"
+        },
+        "inn1_actual": 171,
+        "pre_fair": 168,
+        "sniper_outcome": "NONE"
+      }
     },
     {
       "match_id": "151668",
