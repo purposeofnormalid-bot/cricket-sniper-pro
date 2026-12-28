@@ -217,7 +217,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 28, 08:15 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -235,7 +235,25 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "BRH",
+      "pre_toss_prob": 53.4,
+      "toss_lab_is_league": true,
+      "toss_lab_dew": 2.9,
+      "toss_lab_swing": 2.9,
+      "toss_lab_wind": 10.8,
+      "multi_rule_picks": {
+        "R1_APLUS": "ADS",
+        "R1_RAW": "ADS",
+        "R2_HOME": "BRH",
+        "R3_REVDEW": "BRH"
+      },
+      "toss_lab_pick": "BRH",
+      "toss_lab_raw_pick": "ADS",
+      "toss_lab_cat": "BBL_SPLIT",
+      "toss_lab_stars": "🧪 BBL 3-Rule (3★ Split)",
+      "toss_lab_tier": "TEST",
+      "toss_lab_is_watch": false
     }
   ],
   "history": {
