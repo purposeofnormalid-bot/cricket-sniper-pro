@@ -220,7 +220,7 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -233,9 +233,9 @@
       "sniper_odds": null,
       "sniper_prob": 57.6,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798533037,
+      "last_poll_ts": 1798533326,
       "last_inn_count": 1,
-      "last_overs": 2.6,
+      "last_overs": 4.0,
       "pre_toss_fav": "HBH",
       "pre_toss_prob": 54.8,
       "toss_lab_is_league": true,
@@ -269,7 +269,18 @@
       "pre_session_fair": 169,
       "pre_session_under": 176,
       "pre_session_over": 162,
-      "sniper_tier": "MANUAL"
+      "sniper_tier": "MANUAL",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS BBL 4-OV PP REVIEW",
+          "overs": 4.0,
+          "call": "SKIP",
+          "line": null,
+          "conf": 0.0,
+          "proj_mid": 174,
+          "adap_par": 169
+        }
+      ]
     },
     {
       "match_id": "169781",
