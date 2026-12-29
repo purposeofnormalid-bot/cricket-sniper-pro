@@ -222,7 +222,7 @@
       "real_toss_confirmed": true,
       "session_sent": true,
       "mid_session_sent": false,
-      "innings_sent": false,
+      "innings_sent": true,
       "chase_sent": false,
       "post_match_sent": false,
       "test_innings_notified": 0,
@@ -233,9 +233,9 @@
       "sniper_odds": null,
       "sniper_prob": 57.6,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798537534,
+      "last_poll_ts": 1798537840,
       "last_inn_count": 1,
-      "last_overs": 18.3,
+      "last_overs": 19.1,
       "pre_toss_fav": "HBH",
       "pre_toss_prob": 54.8,
       "toss_lab_is_league": true,
@@ -280,7 +280,10 @@
           "proj_mid": 174,
           "adap_par": 169
         }
-      ]
+      ],
+      "inn1_actual_runs": 186,
+      "inn1_actual_wkts": 4,
+      "inn1_actual_overs": 19.1
     },
     {
       "match_id": "169781",
