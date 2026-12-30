@@ -132,8 +132,8 @@
       "status": "Match starts at Dec 30, 02:45 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -143,11 +143,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "CNTBRY",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 50.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798596934,
+      "last_poll_ts": 1798597235,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "CNTBRY",
@@ -167,7 +167,23 @@
       "toss_lab_cat": "OTHER_LEAGUE_SPLIT",
       "toss_lab_stars": "3★ Split (Split M1)",
       "toss_lab_tier": "SPLIT",
-      "toss_lab_is_watch": false
+      "toss_lab_is_watch": false,
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "toss_verified": true,
+      "toss_inferred": false,
+      "actual_toss_winner": "Auckland",
+      "actual_toss_decision": "BAT",
+      "multi_rule_outcomes": {
+        "R1_APLUS": "HIT",
+        "R2_HOME": "MISS",
+        "R3_SWING": "MISS"
+      },
+      "toss_lab_outcome": "HIT",
+      "pre_session_fair": 171,
+      "pre_session_under": 178,
+      "pre_session_over": 164,
+      "sniper_tier": "DROP"
     },
     {
       "match_id": "175871",
@@ -8514,7 +8530,7 @@
     "fired": 2,
     "wins": 0,
     "losses": 0,
-    "dropped": 54,
+    "dropped": 55,
     "net_units": 0.0
   },
   "morning_synced_date": "",
@@ -8522,8 +8538,8 @@
   "recap_sent_date": "2026-12-29",
   "oos_tracker": {
     "target": 30,
-    "played_hits": 8,
-    "played_total": 16,
+    "played_hits": 9,
+    "played_total": 17,
     "intl_hits": 1,
     "intl_total": 1,
     "league_hits": 2,
@@ -8587,7 +8603,8 @@
       "151668",
       "167537",
       "167541",
-      "169781"
+      "169781",
+      "175861"
     ],
     "counted_session_ids": [
       "178490",
@@ -8655,23 +8672,23 @@
     },
     "OTHER_LEAGUE": {
       "target": 15,
-      "verified_matches": 2,
-      "primary_hits": 1,
-      "primary_total": 2,
+      "verified_matches": 3,
+      "primary_hits": 2,
+      "primary_total": 3,
       "skip_saved": 0,
       "skip_would_hit": 0,
       "rules": {
         "R1_APLUS": [
-          1,
-          2
+          2,
+          3
         ],
         "R2_HOME": [
           2,
-          2
+          3
         ],
         "R3_SWING": [
           0,
-          2
+          3
         ]
       }
     }
@@ -8731,7 +8748,7 @@
     ],
     "CNTBRY": [
       0,
-      1
+      2
     ],
     "SYT": [
       0,
@@ -8754,6 +8771,10 @@
       1
     ],
     "HBH": [
+      1,
+      1
+    ],
+    "AKL": [
       1,
       1
     ]
