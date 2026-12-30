@@ -136,7 +136,7 @@
       "real_toss_confirmed": true,
       "session_sent": true,
       "mid_session_sent": false,
-      "innings_sent": false,
+      "innings_sent": true,
       "chase_sent": false,
       "post_match_sent": false,
       "test_innings_notified": 0,
@@ -147,9 +147,9 @@
       "sniper_odds": null,
       "sniper_prob": 50.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798603246,
+      "last_poll_ts": 1798603529,
       "last_inn_count": 1,
-      "last_overs": 18.1,
+      "last_overs": 19.1,
       "pre_toss_fav": "CNTBRY",
       "pre_toss_prob": 53.4,
       "toss_lab_is_league": true,
@@ -194,7 +194,10 @@
           "proj_mid": 191,
           "adap_par": 171
         }
-      ]
+      ],
+      "inn1_actual_runs": 174,
+      "inn1_actual_wkts": 7,
+      "inn1_actual_overs": 19.1
     },
     {
       "match_id": "175871",
@@ -256,9 +259,9 @@
       "sniper_odds": null,
       "sniper_prob": 58.3,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798603246,
+      "last_poll_ts": 1798603529,
       "last_inn_count": 1,
-      "last_overs": 8.3,
+      "last_overs": 9.5,
       "pre_toss_fav": "OTG",
       "pre_toss_prob": 53.4,
       "toss_lab_is_league": true,
@@ -8606,8 +8609,8 @@
     "watch_total": 3,
     "skip_saved": 1,
     "skip_would_hit": 2,
-    "session_bet_hits": 17,
-    "session_bet_total": 22,
+    "session_bet_hits": 18,
+    "session_bet_total": 23,
     "by_cat": {
       "INTL_C3": [
         1,
@@ -8683,7 +8686,8 @@
       "167530",
       "151668",
       "167537",
-      "169781"
+      "169781",
+      "175861"
     ]
   },
   "bucket_trackers": {
