@@ -410,7 +410,7 @@
       "mid_session_sent": false,
       "innings_sent": true,
       "chase_sent": true,
-      "post_match_sent": false,
+      "post_match_sent": true,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
@@ -419,7 +419,7 @@
       "sniper_odds": null,
       "sniper_prob": 51.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798629928,
+      "last_poll_ts": 1798630242,
       "last_inn_count": 2,
       "last_overs": 16.4,
       "pre_toss_fav": "PRS",
@@ -470,7 +470,30 @@
       "inn1_actual_runs": 191,
       "inn1_actual_wkts": 6,
       "inn1_actual_overs": 19.4,
-      "chase_fav_team": "ST"
+      "chase_fav_team": "ST",
+      "final_status": "Final",
+      "actual_winner": "",
+      "sniper_outcome": "NONE",
+      "sniper_profit": 0.0,
+      "telemetry_snapshot": {
+        "bucket": "BBL",
+        "venue": "Perth Stadium (Optus)",
+        "roof_status": "OPEN",
+        "local_slot": "DAY",
+        "dew_spread": 20.8,
+        "wind_kmh": 13.0,
+        "true_home": "PRS",
+        "toss_verified": true,
+        "toss_winner": "Sydney Thunder",
+        "multi_rule_outcomes": {
+          "R1_APLUS": "MISS",
+          "R2_HOME": "MISS",
+          "R3_REVDEW": "HIT"
+        },
+        "inn1_actual": 191,
+        "pre_fair": 170,
+        "sniper_outcome": "NONE"
+      }
     },
     {
       "match_id": "169787",
