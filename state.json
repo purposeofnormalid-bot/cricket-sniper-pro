@@ -147,9 +147,9 @@
       "sniper_odds": null,
       "sniper_prob": 50.5,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798601725,
+      "last_poll_ts": 1798602040,
       "last_inn_count": 1,
-      "last_overs": 12.0,
+      "last_overs": 13.5,
       "pre_toss_fav": "CNTBRY",
       "pre_toss_prob": 53.4,
       "toss_lab_is_league": true,
@@ -243,7 +243,7 @@
       "pre_toss_sent": true,
       "post_toss_sent": true,
       "real_toss_confirmed": true,
-      "session_sent": false,
+      "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": false,
       "chase_sent": false,
@@ -256,9 +256,9 @@
       "sniper_odds": null,
       "sniper_prob": 58.3,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798601725,
+      "last_poll_ts": 1798602040,
       "last_inn_count": 1,
-      "last_overs": 3.0,
+      "last_overs": 4.2,
       "pre_toss_fav": "OTG",
       "pre_toss_prob": 53.4,
       "toss_lab_is_league": true,
@@ -292,7 +292,18 @@
       "pre_session_fair": 174,
       "pre_session_under": 181,
       "pre_session_over": 167,
-      "sniper_tier": "MANUAL"
+      "sniper_tier": "MANUAL",
+      "session_bets": [
+        {
+          "stage": "1ST INNINGS POWERPLAY REVIEW",
+          "overs": 4.2,
+          "call": "OVER",
+          "line": 175.5,
+          "conf": 70.7,
+          "proj_mid": 185,
+          "adap_par": 174
+        }
+      ]
     },
     {
       "match_id": "167550",
