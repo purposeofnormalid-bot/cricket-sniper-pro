@@ -131,7 +131,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Dec 30, 02:45 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -149,7 +149,25 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_fav": "CNTBRY",
+      "pre_toss_prob": 53.4,
+      "toss_lab_is_league": true,
+      "toss_lab_dew": 4.5,
+      "toss_lab_swing": 2.9,
+      "toss_lab_wind": 25.0,
+      "multi_rule_picks": {
+        "R1_APLUS": "AKL",
+        "R1_RAW": "AKL",
+        "R2_HOME": "CNTBRY",
+        "R3_SWING": "CNTBRY"
+      },
+      "toss_lab_pick": "AKL",
+      "toss_lab_raw_pick": "AKL",
+      "toss_lab_cat": "OTHER_LEAGUE_SPLIT",
+      "toss_lab_stars": "3★ Split (Split M1)",
+      "toss_lab_tier": "SPLIT",
+      "toss_lab_is_watch": false
     },
     {
       "match_id": "175871",
