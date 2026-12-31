@@ -46,8 +46,8 @@
       "status": "Match starts at Dec 31, 08:15 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -57,11 +57,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
+      "sniper_pick": "ADS",
       "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_prob": 52.0,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798702830,
+      "last_poll_ts": 1798703134,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_fav": "ADS",
@@ -81,7 +81,23 @@
       "toss_lab_cat": "BBL_SPLIT",
       "toss_lab_stars": "🧪 BBL 3-Rule (3★ Split)",
       "toss_lab_tier": "TEST",
-      "toss_lab_is_watch": false
+      "toss_lab_is_watch": false,
+      "had_live_odds": false,
+      "had_xi_at_toss": false,
+      "toss_verified": true,
+      "toss_inferred": false,
+      "actual_toss_winner": "Melbourne Stars",
+      "actual_toss_decision": "BOWL",
+      "multi_rule_outcomes": {
+        "R1_APLUS": "MISS",
+        "R2_HOME": "MISS",
+        "R3_REVDEW": "HIT"
+      },
+      "toss_lab_outcome": "MISS",
+      "pre_session_fair": 174,
+      "pre_session_under": 181,
+      "pre_session_over": 167,
+      "sniper_tier": "DROP"
     }
   ],
   "history": {
@@ -8864,7 +8880,7 @@
     "fired": 2,
     "wins": 0,
     "losses": 0,
-    "dropped": 56,
+    "dropped": 57,
     "net_units": 0.0
   },
   "morning_synced_date": "",
@@ -8873,7 +8889,7 @@
   "oos_tracker": {
     "target": 30,
     "played_hits": 9,
-    "played_total": 19,
+    "played_total": 20,
     "intl_hits": 1,
     "intl_total": 1,
     "league_hits": 2,
@@ -8941,7 +8957,8 @@
       "175861",
       "175871",
       "167550",
-      "169787"
+      "169787",
+      "167557"
     ],
     "counted_session_ids": [
       "178490",
@@ -8991,23 +9008,23 @@
     },
     "BBL": {
       "target": 15,
-      "verified_matches": 6,
+      "verified_matches": 7,
       "primary_hits": 3,
-      "primary_total": 6,
+      "primary_total": 7,
       "skip_saved": 0,
       "skip_would_hit": 0,
       "rules": {
         "R1_APLUS": [
           3,
-          5
+          6
         ],
         "R2_HOME": [
           3,
-          6
+          7
         ],
         "R3_REVDEW": [
-          2,
-          6
+          3,
+          7
         ]
       }
     },
@@ -9064,8 +9081,8 @@
       2
     ],
     "MLS": [
-      0,
-      2
+      1,
+      3
     ],
     "RSAW": [
       1,
@@ -9109,7 +9126,7 @@
     ],
     "ADS": [
       1,
-      1
+      2
     ],
     "HBH": [
       1,
