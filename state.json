@@ -8922,7 +8922,7 @@
     "net_units": 0.0
   },
   "morning_synced_date": "",
-  "evening_synced_date": "",
+  "evening_synced_date": "2026-12-31",
   "recap_sent_date": "2026-12-30",
   "oos_tracker": {
     "target": 30,
