@@ -51,7 +51,7 @@
       "session_sent": true,
       "mid_session_sent": false,
       "innings_sent": true,
-      "chase_sent": false,
+      "chase_sent": true,
       "post_match_sent": false,
       "test_innings_notified": 0,
       "test_last_stumps_date": "",
@@ -61,9 +61,9 @@
       "sniper_odds": 1.72,
       "sniper_prob": 58.8,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798787125,
+      "last_poll_ts": 1798787448,
       "last_inn_count": 2,
-      "last_overs": 3.3,
+      "last_overs": 4.5,
       "pre_toss_t1_odds": 2.17,
       "pre_toss_t2_odds": 1.66,
       "pre_toss_draw_odds": null,
@@ -114,7 +114,8 @@
       ],
       "inn1_actual_runs": 153,
       "inn1_actual_wkts": 5,
-      "inn1_actual_overs": 19.3
+      "inn1_actual_overs": 19.3,
+      "chase_fav_team": "MR"
     },
     {
       "match_id": "167571",
@@ -160,7 +161,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Jan 01, 08:15 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -178,7 +179,28 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_t1_odds": 1.72,
+      "pre_toss_t2_odds": 2.1,
+      "pre_toss_draw_odds": null,
+      "pre_toss_fav": "BRH",
+      "pre_toss_prob": 55.0,
+      "toss_lab_is_league": true,
+      "toss_lab_dew": 5.8,
+      "toss_lab_swing": 1.5,
+      "toss_lab_wind": 14.7,
+      "multi_rule_picks": {
+        "R1_APLUS": "HBH",
+        "R1_RAW": "HBH",
+        "R2_HOME": "BRH",
+        "R3_REVDEW": "BRH"
+      },
+      "toss_lab_pick": "BRH",
+      "toss_lab_raw_pick": "HBH",
+      "toss_lab_cat": "BBL_A+",
+      "toss_lab_stars": "🧪 BBL 3-Rule (⭐ A+)",
+      "toss_lab_tier": "TEST",
+      "toss_lab_is_watch": false
     }
   ],
   "history": {
