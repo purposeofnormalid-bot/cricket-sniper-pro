@@ -45,7 +45,7 @@
       "open_draw_odds": null,
       "status": "Match starts at Jan 01, 05:00 GMT",
       "state": "Preview",
-      "pre_toss_sent": false,
+      "pre_toss_sent": true,
       "post_toss_sent": false,
       "real_toss_confirmed": false,
       "session_sent": false,
@@ -63,7 +63,28 @@
       "sniper_units": 0.0,
       "last_poll_ts": 0,
       "last_inn_count": 0,
-      "last_overs": 0.0
+      "last_overs": 0.0,
+      "pre_toss_t1_odds": 2.17,
+      "pre_toss_t2_odds": 1.66,
+      "pre_toss_draw_odds": null,
+      "pre_toss_fav": "SYS",
+      "pre_toss_prob": 56.7,
+      "toss_lab_is_league": true,
+      "toss_lab_dew": 10.2,
+      "toss_lab_swing": 2.1,
+      "toss_lab_wind": 13.5,
+      "multi_rule_picks": {
+        "R1_APLUS": "SKIP",
+        "R1_RAW": "SYS",
+        "R2_HOME": "MLR",
+        "R3_REVDEW": "SYS"
+      },
+      "toss_lab_pick": "SYS",
+      "toss_lab_raw_pick": "SYS",
+      "toss_lab_cat": "BBL_SKIP",
+      "toss_lab_stars": "🧪 BBL 3-Rule (⛔ SKIP)",
+      "toss_lab_tier": "TEST",
+      "toss_lab_is_watch": false
     },
     {
       "match_id": "167571",
