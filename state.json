@@ -248,8 +248,8 @@
       "status": "Match starts at Jan 02, 08:15 GMT",
       "state": "Preview",
       "pre_toss_sent": true,
-      "post_toss_sent": false,
-      "real_toss_confirmed": false,
+      "post_toss_sent": true,
+      "real_toss_confirmed": true,
       "session_sent": false,
       "mid_session_sent": false,
       "innings_sent": false,
@@ -259,11 +259,11 @@
       "test_last_stumps_date": "",
       "test_4th_target_sent": false,
       "sniper_fired": false,
-      "sniper_pick": null,
-      "sniper_odds": null,
-      "sniper_prob": null,
+      "sniper_pick": "PRS",
+      "sniper_odds": 1.68,
+      "sniper_prob": 54.6,
       "sniper_units": 0.0,
-      "last_poll_ts": 1798875036,
+      "last_poll_ts": 1798875346,
       "last_inn_count": 0,
       "last_overs": 0.0,
       "pre_toss_t1_odds": 2.15,
@@ -286,7 +286,23 @@
       "toss_lab_cat": "BBL_A+",
       "toss_lab_stars": "🧪 BBL 3-Rule (⭐ A+)",
       "toss_lab_tier": "A+",
-      "toss_lab_is_watch": false
+      "toss_lab_is_watch": false,
+      "had_live_odds": true,
+      "had_xi_at_toss": false,
+      "toss_verified": true,
+      "toss_inferred": false,
+      "actual_toss_winner": "Sydney Thunder",
+      "actual_toss_decision": "BAT",
+      "multi_rule_outcomes": {
+        "R1_APLUS": "HIT",
+        "R2_HOME": "HIT",
+        "R3_REVDEW": "HIT"
+      },
+      "toss_lab_outcome": "HIT",
+      "pre_session_fair": 168,
+      "pre_session_under": 175,
+      "pre_session_over": 161,
+      "sniper_tier": "DROP"
     }
   ],
   "history": {
@@ -9487,7 +9503,7 @@
     "fired": 2,
     "wins": 0,
     "losses": 0,
-    "dropped": 59,
+    "dropped": 60,
     "net_units": 0.0
   },
   "morning_synced_date": "",
@@ -9495,8 +9511,8 @@
   "recap_sent_date": "2027-01-01",
   "oos_tracker": {
     "target": 30,
-    "played_hits": 11,
-    "played_total": 22,
+    "played_hits": 12,
+    "played_total": 23,
     "intl_hits": 1,
     "intl_total": 1,
     "league_hits": 2,
@@ -9567,7 +9583,8 @@
       "169787",
       "167557",
       "167567",
-      "167571"
+      "167571",
+      "167573"
     ],
     "counted_session_ids": [
       "178490",
@@ -9619,23 +9636,23 @@
     },
     "BBL": {
       "target": 15,
-      "verified_matches": 9,
-      "primary_hits": 5,
-      "primary_total": 9,
+      "verified_matches": 10,
+      "primary_hits": 6,
+      "primary_total": 10,
       "skip_saved": 0,
       "skip_would_hit": 0,
       "rules": {
         "R1_APLUS": [
-          3,
-          7
+          4,
+          8
         ],
         "R2_HOME": [
-          4,
-          9
+          5,
+          10
         ],
         "R3_REVDEW": [
-          5,
-          9
+          6,
+          10
         ]
       }
     },
@@ -9689,7 +9706,7 @@
     ],
     "PRS": [
       1,
-      2
+      3
     ],
     "MLS": [
       1,
@@ -9720,8 +9737,8 @@
       2
     ],
     "SYT": [
-      1,
-      2
+      2,
+      3
     ],
     "MLR": [
       1,
